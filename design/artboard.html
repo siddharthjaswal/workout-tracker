@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Workout art board</title>
+<link rel="icon" href="../icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../app.css">
+<style>
+  body { padding:32px 20px 80px; }
+  main { max-width:1080px; margin:0 auto; padding:0; }
+  section { margin-top:64px; } h2 { margin-bottom:6px; } section > p { color:var(--ink-2); max-width:64ch; margin-bottom:20px; }
+  .rowx { display:flex; flex-wrap:wrap; gap:28px 36px; align-items:flex-end; } figure { margin:0; } figcaption { font-size:13.5px; color:var(--ink-3); margin-top:8px; }
+  .sw { display:grid; grid-template-columns:repeat(auto-fill,minmax(150px,1fr)); gap:14px; } .sw div { font-size:14px; color:var(--ink-2); } .sw i { display:block; height:64px; border-radius:10px; margin-bottom:8px; box-shadow:inset 0 0 0 1px var(--line); } .sw b { display:block; color:var(--ink); }
+  .icons { display:grid; grid-template-columns:repeat(auto-fill,minmax(104px,1fr)); gap:18px 8px; } .icons div { text-align:center; font-size:12px; color:var(--ink-3); overflow-wrap:anywhere; } .icons .i { width:28px; height:28px; color:var(--ink); display:block; margin:0 auto 6px; }
+  .type div { padding:14px 0; border-top:1px solid var(--line); display:grid; grid-template-columns:1fr auto; gap:16px; align-items:baseline; } .type span { font-size:13.5px; color:var(--ink-3); }
+</style>
+</head>
+<body>
+<main>
+  <h1>Workout art board</h1>
+  <p class="sub">The parts the app is drawn from. Everything here reads the live stylesheet, icon file and body map, so it can’t drift from the app. All numbers are samples.</p>
+
+  <section><h2>Logo</h2>
+    <p>A dumbbell with each head cut across the middle. Left head is the A sessions, right head is B. Top halves are upper body, bottom halves are lower body. In the app header the halves light up as the week’s sessions get done; the app icon is the finished week.</p>
+    <div class="rowx" id="week"></div>
+    <div class="rowx" style="margin-top:36px;background:var(--raised);border-radius:16px;padding:24px" id="sizes"></div>
+  </section>
+  <section><h2>Other directions</h2><p>Three simpler marks, and why they lose. The ring says “habit app”, the letter says nothing about training, and the bars look like a phone signal.</p><div class="rowx" id="alts"></div></section>
+
+  <section><h2>Colour</h2><p>Yellow is earned: it only marks training that has been done. Aqua is anything measured, like food, steps, sleep and weight. Buttons are chalk so they never compete with either.</p><div class="sw" id="sw"></div></section>
+
+  <section><h2>Type</h2><p>Archivo, one variable file. Headings and numbers go wide and heavy, like the stamp on a plate. Text stays at normal width.</p>
+    <div class="type"><div><h1>Lower B is next</h1><span>Page title</span></div><div><h2 style="margin:0">Ready to move up</h2><span>Section</span></div><div><b class="score-n">72</b><span>Score</span></div><div><p>Two seconds up, three seconds down, and stop two reps short.</p><span>Body</span></div><div><p class="hint">7-day average, down 0.2</p><span>Hint</span></div></div></section>
+
+  <section><h2>History tiles</h2><p>One tile a day. The bright half says which half of the body was trained; a dimmer tile means part of the session. Days without lifting show the walk.</p><div class="rowx" id="tiles"></div></section>
+
+  <section><h2>Weights</h2><p>Drawn to scale with each other, so the card shows what to pick up before you read it.</p><div class="rowx" id="wts" style="color:var(--ink-2)"></div></section>
+
+  <section><h2>Body map</h2><p>Pale before a session, yellow as sets are done.</p><div class="rowx" id="body"></div></section>
+
+  <section><h2>Controls</h2><p>Every button you press during a session is at least 44 px tall, for tired hands.</p>
+    <div class="rowx"><button class="btn main">Start Lower B</button><button class="btn">Log all 3 sets</button><button class="btn quiet">Skip</button><button class="btn danger">Delete</button></div>
+    <div style="max-width:380px;margin-top:24px"><div class="seg"><button aria-pressed="true">Lift or walk</button><button aria-pressed="false">Steps</button><button aria-pressed="false">Sleep</button></div>
+    <div class="sets" style="margin-top:20px" id="sets"></div></div></section>
+
+  <section><h2>Icons</h2><p><a href="https://phosphoricons.com">Phosphor</a>, bold weight, MIT licence. Filled versions mark the page you’re on.</p><div class="icons" id="icons"></div></section>
+
+  <section><h2>Credits</h2><p>Icons: Phosphor (MIT). Body outlines: react-body-highlighter (MIT). Typeface: Archivo by Omnibus-Type (SIL OFL 1.1). Licence texts: <a href="../licenses/phosphor-icons-MIT.txt">Phosphor</a>, <a href="../licenses/react-body-highlighter-MIT.txt">body map</a>, <a href="../licenses/archivo-OFL.txt">Archivo</a>.</p></section>
+</main>
+<script src="../program.js"></script>
+<script src="../bodymap.js"></script>
+<script>
+const $ = s => document.querySelector(s), ic = n => `<svg class="i" aria-hidden="true"><use href="../icons.svg#${n}"/></svg>`, fig = (html, cap) => `<figure>${html}<figcaption>${cap}</figcaption></figure>`;
+const half = (cx, top) => top ? `M${cx - 11},4L${cx + 11},4L${cx + 20},24L${cx - 20},24Z` : `M${cx - 11},52L${cx + 11},52L${cx + 20},32L${cx - 20},32Z`;
+const mark = (on, w) => `<svg viewBox="0 0 104 56" width="${w}" role="img" aria-label="Logo, ${on.filter(Boolean).length} of 4 halves lit">${[[24, 1], [24, 0], [80, 1], [80, 0]].map(([x, t], i) => `<path d="${half(x, t)}" stroke-width="4" stroke-linejoin="round" style="fill:var(--${on[i] ? 'load' : 'raised'});stroke:var(--${on[i] ? 'load' : 'raised'})"/>`).join('')}<rect x="33" y="22" width="38" height="12" rx="4" style="fill:var(--ink-2);stroke:var(--bg);stroke-width:4"/></svg>`;
+$('#week').innerHTML = [[0, 0, 0, 0, 'Saturday'], [1, 0, 0, 0, 'Upper A done'], [1, 1, 0, 0, 'Lower A done'], [1, 1, 1, 0, 'Upper B done'], [1, 1, 1, 1, 'Full week']].map(a => fig(mark(a.slice(0, 4), 150), a[4])).join('');
+$('#sizes').innerHTML = [128, 72, 48, 24].map(s => fig(`<img src="../icon.svg" width="${s}" height="${s}" alt="App icon at ${s} pixels">`, s + ' px')).join('') + fig(`<img src="../icon-maskable-512.png" width="96" height="96" style="border-radius:50%" alt="App icon cropped to a circle">`, 'Android, cropped to a circle');
+const alt = (b, c) => fig(`<svg viewBox="0 0 96 96" width="96" style="background:var(--surface);border-radius:21px">${b}</svg>`, c);
+$('#alts').innerHTML = alt(`<circle cx="48" cy="48" r="28" fill="none" stroke="var(--raised)" stroke-width="11"/><path d="M48 20a28 28 0 1 1-28 28" fill="none" stroke="var(--load)" stroke-width="11"/>`, 'Week ring') + alt(`<path d="M18 28l13 40 17-34 17 34 13-40" fill="none" stroke="var(--load)" stroke-width="11" stroke-linejoin="round" stroke-linecap="round"/>`, 'Letter W') + alt([0, 1, 2, 3].map(i => `<rect x="${18 + i * 16}" y="${62 - i * 13}" width="11" height="${14 + i * 13}" rx="3" fill="var(--load)"/>`).join(''), 'Climbing bars');
+const css = getComputedStyle(document.documentElement);
+$('#sw').innerHTML = [['bg', 'Ground'], ['surface', 'Surface'], ['raised', 'Raised'], ['line', 'Line'], ['ink', 'Chalk'], ['ink-2', 'Text, second'], ['ink-3', 'Text, hint'], ['load', 'Earned'], ['load-3', 'Earned, part'], ['load-2', 'Earned, past'], ['load-1', 'Earned, faint'], ['aqua-4', 'Measured, most'], ['aqua-3', 'Measured, more'], ['aqua-2', 'Measured, some'], ['aqua-1', 'Measured, little'], ['good', 'Good'], ['warn', 'Watch out'], ['bad', 'Problem']].map(([k, n]) => `<div><i style="background:var(--${k})"></i><b>${n}</b>${css.getPropertyValue('--' + k).trim()}</div>`).join('');
+$('#tiles').innerHTML = [['up full', 'Upper'], ['lo full', 'Lower'], ['up some', 'Upper, part'], ['lo some', 'Lower, part'], ['a4', '8k steps'], ['a2', '5k steps'], ['', 'Neither'], ['none', 'No data']].map(([c, n]) => fig(`<span class="tile ${c}" style="--s:52px;display:block;border-radius:9px"></span>`, n)).join('');
+const db = (h, x) => `<g transform="translate(${x} 13)"><rect x="-8" y="-2" width="16" height="4"/>${[-11, 11].map(c => `<path d="M${c - h * .28},${-h}h${h * .56}l${h * .24},${h}l${-h * .24},${h}h${-h * .56}l${-h * .24},${-h}z"/>`).join('')}</g>`;
+$('#wts').innerHTML = [[7, '5 kg'], [9.5, '7.5 kg'], [12, '10 kg']].map(([h, n]) => fig(`<svg viewBox="0 0 72 26" height="52" fill="currentColor">${db(h, 17)}${db(h, 55)}</svg>`, n + ' pair')).join('') + fig(`<svg viewBox="0 0 40 26" height="52"><rect x="3" y="7" width="34" height="12" rx="6" fill="none" stroke="currentColor" stroke-width="4"/></svg>`, 'Band');
+const body = sh => { const cls = {}; Object.entries(sh).forEach(([g, c]) => MUSCLES[g][1].forEach(m => cls[m] = c)); const side = (r, x) => `<g transform="translate(${x} 0)">${r.map(([m, ps]) => ps.map(p => `<polygon class="${cls[m] || ''}" points="${p}"/>`).join('')).join('')}</g>`; return `<svg class="bodymap" viewBox="0 0 204 200" style="width:200px">${side(BODY.front, 0)}${side(BODY.back, 104)}</svg>`; };
+const ks = Object.keys(MUSCLES), pick = (l, c) => Object.fromEntries(ks.filter(k => l.includes(k)).map(k => [k, c]));
+$('#body').innerHTML = fig(body(pick(ks, 'want')), 'To train') + ['l1', 'l2', 'l3', 'l4'].map((c, i) => fig(body(pick(ks, c)), ['Some sets', 'A third', 'Most', 'All done'][i])).join('');
+$('#sets').innerHTML = [[1, 12, 1], [2, 11, 0]].map(([n, r, on]) => `<div class="set${on ? ' on' : ''}"><span>${n}</span><select aria-label="Weight"><option>10 kg</option></select><div class="stepper"><button aria-label="Fewer">${ic('minus')}</button><input value="${r}" aria-label="Reps"><button aria-label="More">${ic('plus')}</button></div><button class="tick" aria-pressed="${!!on}" aria-label="Done">${ic('check')}</button></div>`).join('');
+fetch('../icons.svg').then(r => r.text()).then(t => { $('#icons').innerHTML = [...t.matchAll(/<symbol[^>]*id="([^"]+)"/g)].map(m => `<div>${ic(m[1])}${m[1]}</div>`).join(''); });
+</script>
+</body>
+</html>
