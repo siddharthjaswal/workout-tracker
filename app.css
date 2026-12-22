@@ -93,6 +93,10 @@ textarea { min-height:84px; resize:vertical; }
 .weeks button { width:15px; height:100%; padding:0; border:0; background:none; display:flex; align-items:flex-end; }
 .weeks i { display:block; width:12px; min-height:3px; background:var(--load-2); border-radius:3px 3px 0 0; }
 .weeks .now i { background:var(--load); } .weeks button:hover i { background:var(--load-3); }
+.rec { margin-top:18px; font-size:15px; color:var(--ink-2); } .rec b { color:var(--ink); } .rec summary { list-style:none; cursor:pointer; display:grid; grid-template-columns:22px 1fr 20px; gap:10px; align-items:start; min-height:44px; padding:6px 0; } .rec summary::-webkit-details-marker { display:none; }
+.rec .i { width:22px; height:22px; color:var(--aqua-3); } .rec summary .i:last-child { width:18px; height:18px; margin-top:2px; color:var(--ink-3); } .rec[open] summary .i:last-child { transform:rotate(180deg); } .rec.off summary .i:first-child, .rec .bad { color:var(--warn); }
+.rec table { width:100%; border-collapse:collapse; margin:4px 0 8px; font-variant-numeric:tabular-nums; } .rec th { font-weight:480; color:var(--ink-3); font-size:14px; } .rec th, .rec td { padding:5px 0; text-align:right; } .rec th:first-child, .rec td:first-child { text-align:left; }
+.zonewk { margin-top:18px; padding-top:16px; border-top:1px solid var(--line); }
 .strips { display:grid; gap:9px; margin-top:18px; }
 .strip { display:grid; grid-template-columns:78px 1fr 62px; align-items:center; gap:8px; font-size:14px; color:var(--ink-2); }
 .strip .track { height:14px; border-radius:3px; background:var(--raised); overflow:hidden; }

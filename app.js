@@ -288,6 +288,39 @@ const doneSets = ss => muscleSets(ss.flatMap(s => DAY_BY_ID[s.day].ex.filter(e =
 const stepNote = a => `<b>${esc(exName(a.c.e.n))}</b><span>Next: ${esc(a.c.next.k)}</span>`;
 let readyOpen = false;
 const mu = a => `data-do="move" data-day="${a.c.d.id}" data-i="${a.c.d.ex.indexOf(a.c.e)}"`;
+/* ---------- Recovery: last night against the 28 days before it ----------
+   A sign is off when it is worse than usual by 1.5 standard deviations and by at least `floor`, so a very steady stretch doesn't make small changes count. */
+const SIGNS = [
+  { name:'Resting heart rate', get:v => v.restingHr, bad:1, floor:3, fmt:x => String(Math.round(x)) },
+  { name:'Heart rate variability', get:v => v.hrv && v.hrv.rmssd, bad:-1, floor:8, fmt:x => `${Math.round(x)} ms` },
+  { name:'Breathing rate', get:v => v.breath, bad:1, floor:1, fmt:x => x.toFixed(1) },
+  { name:'Skin temperature', get:v => v.skinTemp, bad:1, floor:.5, rel:true },
+];
+const signed = (x, n = 1) => { const s = Math.abs(x).toFixed(n); return +s === 0 ? s : (x > 0 ? '+' : '−') + s; };
+function recovery(d) {
+  const H = HD(), past = Array.from({ length:28 }, (_, i) => H[addDays(d, -i - 1)] || {});
+  return SIGNS.map(s => {
+    const x = s.get(H[d] || {}), base = past.map(s.get).filter(v => v != null); if (base.length < 10) return null;
+    const mean = avg(base), sd = Math.sqrt(sum(base.map(v => (v - mean) ** 2)) / (base.length - 1));
+    return { ...s, x:x ?? null, mean, off:x != null && (x - mean) * s.bad >= Math.max(1.5 * sd, s.floor) };
+  }).filter(Boolean);
+}
+let recOpen = false;
+function renderRecovery(done) {
+  const r = recovery(isoDate()), got = r.filter(s => s.x != null), off = got.filter(s => s.off), box = $('#t-rec');
+  if (!r.length) { box.innerHTML = ''; return; }
+  if (!got.length) { box.innerHTML = `<p class="hint" style="margin-top:18px">No recovery data for last night yet. It comes in after the watch syncs.</p>`; return; }
+  const list = off.map(s => `${s.name.toLowerCase()} is ${s.bad > 0 ? 'higher' : 'lower'}`), what = list.length > 1 ? `${list.slice(0, -1).join(', ')} and ${list[list.length - 1]}` : list[0] || '';
+  const say = !off.length ? `<b>Recovery looks normal.</b>${done ? '' : ' Train as planned.'}`
+    : off.length === 1 ? `<b>Recovery is mostly normal.</b> Your ${what} than usual.${done ? '' : ' Train as planned, and stop early if you feel flat.'}`
+    : `<b>Recovery is low today.</b> Your ${what} than usual. ${done ? 'Get to bed early tonight.' : 'Do one set fewer of each exercise, or walk today and lift tomorrow.'}`;
+  box.innerHTML = `<details class="rec${off.length ? ' off' : ''}"${recOpen ? ' open' : ''}><summary>${icon(off.length ? 'warning' : 'heartbeat')}<span>${say}</span>${icon('caret-down')}</summary>` +
+    `<table><tr><th>Sign</th><th>Last night</th><th>Usual</th></tr>${r.map(s => `<tr><td>${s.name}</td><td>${s.x == null ? 'no data' : `<b${s.off ? ' class="bad"' : ''}>${s.rel ? signed(s.x - s.mean) + '°' : s.fmt(s.x)}</b>`}</td><td>${s.rel ? '0.0°' : s.fmt(s.mean)}</td></tr>`).join('')}</table>` +
+    `<p class="hint">Usual is your average over the last 28 days. One sign off is common. Two or more means go lighter.</p></details>`;
+  $('details', box).ontoggle = e => { recOpen = e.target.open; };
+}
+/* Zone minutes: a moderate minute counts once, a vigorous or peak one twice. Worked out by the watch for the whole day, walks included. */
+const ZONE_WEEK = 150, zoneMins = days => sum(days.map(d => (HD()[d] || {}).azm)), weekDays = w => Array.from({ length:7 }, (_, i) => addDays(w, i));
 function renderToday() {
   const n = nextPlan(), pick = DAY_BY_ID[n.pick], today = isoDate(), running = n.todaySess && !sessionStats(DAY_BY_ID[n.todaySess.day], n.todaySess).complete && n.todaySess;
   const liftedToday = n.todaySess && lifted(n.todaySess);
@@ -306,17 +339,24 @@ function renderToday() {
   }
   $('#t-hero').innerHTML = `<p class="when">${longDate(today)}</p><h1>${esc(h)}</h1><p class="sub">${esc(sub)}</p>${dumbbellSVG(weekState())}${btn}`;
 
+  renderRecovery(!!liftedToday);
   const ready = readyList();
   $('#t-ready').innerHTML = !ready.length ? '' : `<section class="ready"><div class="top"><h2>${ready.length === 1 ? 'One exercise is' : `${ready.length} exercises are`} ready to move up</h2><button class="btn sm main" type="button" data-do="moveall">${ready.length > 1 ? 'Move all' : 'Move up'}</button></div>` +
     `<details${readyOpen ? ' open' : ''}><summary>See which, and move them one by one</summary><ul class="list">${ready.map(a => `<li><div class="grow">${stepNote(a)}</div><button class="btn sm" type="button" ${mu(a)}>Move up</button></li>`).join('')}</ul></details></section>`;
   renderScoreTile(); renderDayMeters(); renderWeightTile();
+}
+function zoneMeter(ws) {
+  if (!Object.values(HD()).some(v => v.azm)) return '';
+  const z = zoneMins(weekDays(ws));
+  return `<div class="meters zonewk"><div class="meter">${icon('heartbeat')}<span>Zone minutes this week</span><span class="v"><b>${z}</b> of ${ZONE_WEEK}</span><span class="track"><i style="width:${Math.min(100, z / ZONE_WEEK * 100)}%"></i></span></div></div>` +
+    `<p class="hint" style="margin-top:8px">${z >= ZONE_WEEK ? 'Goal reached.' : `${ZONE_WEEK - z} to go.`} Minutes with your heart rate up, walks included. Not part of the score.</p>`;
 }
 function renderScoreTile() {
   const ws = weekRange()[0], sc = scoreWeek(ws), weeks = trainWeeks(), prev = addDays(ws, -7), wd = dayDiff(isoDate(), ws), hasPrev = weeks.includes(prev);
   const same = hasPrev ? scoreWeek(prev, addDays(prev, wd)) : null, diff = same ? sc.got - same.got : 0;
   $('#t-score').innerHTML = `<h2>This week’s score</h2><div class="score-top"><div><div class="score-n">${sc.score}<small>of 100</small></div></div>` +
     `<div class="weeks" aria-label="Score, last ${plural(Math.min(9, weeks.length), 'week')}">${weeks.slice(-9).map(w => { const s = scoreWeek(w); return `<button type="button" class="${w === ws ? 'now' : ''}" data-do="gowk" data-w="${w}" aria-label="Week of ${dShort(w)}: ${s.score}" title="Week of ${dShort(w)}: ${s.score}"><i style="height:${s.score}%"></i></button>`; }).join('')}</div></div>` +
-    (same ? `<p class="score-say">${diff === 0 ? 'Level with' : `<b>${Math.abs(diff)} ${diff > 0 ? 'ahead of' : 'behind'}</b>`} last week at this point. Last week ended on ${scoreWeek(prev).score}.</p>` : '') + stripsHTML(sc);
+    (same ? `<p class="score-say">${diff === 0 ? 'Level with' : `<b>${Math.abs(diff)} ${diff > 0 ? 'ahead of' : 'behind'}</b>`} last week at this point. Last week ended on ${scoreWeek(prev).score}.</p>` : '') + stripsHTML(sc) + zoneMeter(ws);
 }
 const updTxt = () => { const u = (health() || {}).updated; return u ? `Updated ${new Date(u).toLocaleString('en-GB', { weekday:'short', hour:'2-digit', minute:'2-digit' }).replace(',', '')}` : ''; };
 function renderDayMeters() {
@@ -740,6 +780,16 @@ function renderEffort(dates) {
     tip:r => r.days.length ? [[`${r.hard} min`, `moderate or harder${day ? '' : ', average'}`], ...Z.map(([, n, c], i) => [`${r.vals[i]} min`, n.toLowerCase(), c]), ...(r.hr ? [[r.hr + ' bpm', 'average heart rate']] : [])] : [['No workouts', '']] });
   $('#effort-note').textContent = `${day ? 'Each column is one workout' : 'Each column is the average workout of that month'}. The brighter it is, the higher your heart rate. Lower body days run higher, so compare like with like.`;
 }
+function renderZones(dates) {
+  const H = HD(), t = isoDate(), known = dates.filter(d => H[d]), some = known.some(d => H[d].azm), byMonth = bucketOf(dates.length) === 'month', now = weekRange()[0];
+  $('#pg-zones').hidden = !some; if (!some) return;
+  const rows = byMonth ? buckets(known, 'month').map(b => ({ ...b, vals:[Math.round(zoneMins(b.days) / b.days.length * 7)] }))
+    : [...new Set(known.map(satOf))].map(w => ({ key:w, days:weekDays(w).filter(d => d <= t), lab:dShort(w), title:`${dShort(w)} to ${dShort(addDays(w, 6))}`, vals:[zoneMins(weekDays(w))] }));
+  barChart($('#ch-zones'), { label:byMonth ? 'Zone minutes a week, monthly average' : 'Zone minutes per week', rows, series:[{ color:'var(--v-aqua)' }], target:ZONE_WEEK, targetLabel:`goal ${ZONE_WEEK}`, yStep:50, yFmt:String, h:216,
+    tip:r => [[`${r.vals[0]} min`, byMonth ? 'a week on average' : r.key === now ? 'so far' : `of ${ZONE_WEEK}`]] });
+  const full = rows.filter(r => byMonth || r.key !== now), hit = full.filter(r => r.vals[0] >= ZONE_WEEK).length;
+  $('#zones-note').textContent = `${full.length ? `${hit} of ${plural(full.length, byMonth ? 'month' : 'full week')} reached ${ZONE_WEEK}. ` : ''}A moderate minute counts once, a vigorous or peak minute twice. Walks count too.`;
+}
 function renderScoreChart() {
   const weeks = trainWeeks(), now = weekRange()[0]; if (!weeks.includes(pgWeek)) pgWeek = now;
   barChart($('#ch-score'), { label:'Weekly score out of 100', rows:weeks.map(w => ({ key:w, title:`${dShort(w)} to ${dShort(addDays(w, 6))}`, vals:[scoreWeek(w).score], sc:scoreWeek(w) })), series:[{ name:'Score', color:'var(--v-yellow)' }], yStep:25, max:100, yFmt:String, h:220,
@@ -828,7 +878,7 @@ function renderProgress() {
   $('#pg-empty').hidden = !empty; $('#pg-body').hidden = empty;
   if (empty) { $('#pg-empty').innerHTML = ls.get(TKEY) ? '<h2>Fetching your log</h2><p>If nothing appears, check the sync line in <a href="#guide">Guide and settings</a>.</p>' : '<h2>This device doesn’t have your log yet</h2><p>Your log lives on the device where you train, plus your private cloud copy. To see it here, paste your token in <a href="#guide">Guide and settings</a> and tap <b>Save and sync</b>.</p>'; return; }
   $('#pg-range').innerHTML = Object.entries(RANGES).sort((a, b) => (a[0] === 'all') - (b[0] === 'all')).map(([k, v]) => `<button type="button" data-do="range" data-k="${k}" aria-pressed="${k === pgRange}">${v}</button>`).join('');
-  renderWeight(dates); renderLifts(dates); renderEffort(dates); renderScoreChart(); renderInsights(H); renderMuscles(); renderCoach(); renderLadders(); renderWeeks(H); renderDaily(dates.slice(-120), H);
+  renderWeight(dates); renderLifts(dates); renderEffort(dates); renderZones(dates); renderScoreChart(); renderInsights(H); renderMuscles(); renderCoach(); renderLadders(); renderWeeks(H); renderDaily(dates.slice(-120), H);
   $('#pg-nohealth').hidden = has; $('#pg-health').hidden = !has; if (!has) return;
   const by = bucketOf(dates.length), B = buckets(dates), A = 'var(--v-aqua)', one = b => b.days.length === 1 && by === 'day', mean = (b, f) => avg(b.days.map(d => H[d] ? f(H[d]) : null));
   const T1 = b => b.title + (one(b) && lifts[b.key] ? `, ${lifts[b.key].join(', ')}` : ''), mark = by === 'day' ? r => !!lifts[r.key] : null, pd = perDay(by), r0 = v => v == null ? null : Math.round(v);
