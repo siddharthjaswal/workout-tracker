@@ -2,7 +2,7 @@ name: Pull Google Health data
 
 on:
   schedule:
-    - cron: '30 3,8,13,17 * * *'   # 09:00, 13:30, 18:30, 22:30 IST: the night's sleep, then food logged through the day
+    - cron: '17,47 1-18 * * *'   # every half hour, 06:47 to 00:17 IST. GitHub starts these late and drops some, so ask often
   workflow_dispatch:
     inputs:
       days:

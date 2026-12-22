@@ -292,7 +292,7 @@ function renderScoreTile() {
   const ws = weekRange()[0], sc = scoreWeek(ws), weeks = trainWeeks(), prev = addDays(ws, -7), wd = dayDiff(isoDate(), ws), hasPrev = weeks.includes(prev);
   const same = hasPrev ? scoreWeek(prev, addDays(prev, wd)) : null, diff = same ? sc.got - same.got : 0;
   $('#t-score').innerHTML = `<h2>This week’s score</h2><div class="score-top"><div><div class="score-n">${sc.score}<small>of 100</small></div></div>` +
-    `<div class="weeks" aria-label="Score, last ${Math.min(9, weeks.length)} weeks">${weeks.slice(-9).map(w => { const s = scoreWeek(w); return `<button type="button" class="${w === ws ? 'now' : ''}" data-do="gowk" data-w="${w}" aria-label="Week of ${dShort(w)}: ${s.score}" title="Week of ${dShort(w)}: ${s.score}"><i style="height:${s.score}%"></i></button>`; }).join('')}</div></div>` +
+    `<div class="weeks" aria-label="Score, last ${plural(Math.min(9, weeks.length), 'week')}">${weeks.slice(-9).map(w => { const s = scoreWeek(w); return `<button type="button" class="${w === ws ? 'now' : ''}" data-do="gowk" data-w="${w}" aria-label="Week of ${dShort(w)}: ${s.score}" title="Week of ${dShort(w)}: ${s.score}"><i style="height:${s.score}%"></i></button>`; }).join('')}</div></div>` +
     (same ? `<p class="score-say">${diff === 0 ? 'Level with' : `<b>${Math.abs(diff)} ${diff > 0 ? 'ahead of' : 'behind'}</b>`} last week at this point. Last week ended on ${scoreWeek(prev).score}.</p>` : '') + stripsHTML(sc);
 }
 const updTxt = () => { const u = (health() || {}).updated; return u ? `Updated ${new Date(u).toLocaleString('en-GB', { weekday:'short', hour:'2-digit', minute:'2-digit' }).replace(',', '')}` : ''; };
@@ -842,7 +842,7 @@ const ACT = {
   delsess: b => { if (!confirm('Delete this session? This can’t be undone.')) return; delete S()[b.dataset.k]; bury([b.dataset.k]); saved(); renderHistory(); },
   delx: b => { if (!confirm('Delete this entry?')) return; const x = X().splice(+b.dataset.i, 1)[0]; if (x && x.at) bury(['x:' + x.at]); saved(); renderHistory(); },
   range: b => { pgRange = b.dataset.k; ls.set('pg-range', pgRange); renderProgress(); }, exday: b => { pgEx = b.dataset.k; renderLadders(); },
-  sync: async () => { if (!ls.get(TKEY)) { location.hash = 'guide'; return; } clearTimeout(syncTimer); await syncNow(); await fetchHealth(true); toast($('#sync-status').textContent); },
+  sync: async () => { if (!ls.get(TKEY)) { location.hash = 'guide'; return; } clearTimeout(syncTimer); await syncNow(); const u = updTxt(); toast($('#sync-status').textContent + (u ? ` Food and watch data: ${u[0].toLowerCase() + u.slice(1)}.` : '')); },
 };
 document.addEventListener('click', ev => { const b = ev.target.closest('[data-do]'); if (b && !b.disabled && ACT[b.dataset.do]) ACT[b.dataset.do](b); });
 document.addEventListener('change', ev => {
@@ -923,13 +923,23 @@ async function syncNow() {
     const files = { [GFILE]:{ content:JSON.stringify(payload(), null, 2) } };
     if (g) await gh('/gists/' + g.id, 'PATCH', { files });
     else { const r = await gh('/gists', 'POST', { description:GDESC, public:false, files }); g = { id:r.id, owner:r.owner.login }; ls.set(GKEY, JSON.stringify(g)); }
-    ls.set('wt-synced', new Date().toISOString()); setSync(`Synced at ${hhmm(new Date().toISOString())}.`, 'ok'); fetchHealth(false);
+    ls.set('wt-synced', new Date().toISOString()); setSync(`Synced at ${hhmm(new Date().toISOString())}.`, 'ok');
   } catch (e) { setSync((navigator.onLine ? `Sync failed: ${e.message}` : 'Offline. It will sync when you’re back online') + '. Your data is safe on this device.', 'bad'); }
   syncing = false; showSyncInfo();
   if (syncAgain) { syncAgain = false; scheduleSync(); }
 }
 const readFile = async f => f.truncated ? (await fetch(f.raw_url)).text() : f.content;
-async function pullRemote(g) { const r = await gh('/gists/' + g.id), f = r.files[GFILE]; return f ? JSON.parse(await readFile(f)) : null; }
+async function pullRemote(g) { const r = await gh('/gists/' + g.id), f = r.files[GFILE]; await takeHealth(r); return f ? JSON.parse(await readFile(f)) : null; }
+/* Watch, food and review files come in the same reply as the log, so every sync brings them too. */
+async function takeHealth(r) {
+  const rv = r.files['reviews.json'], f = r.files['health.json'], was = (health() || {}).updated, rv0 = ls.get('wt-reviews');
+  try { if (rv) ls.set('wt-reviews', JSON.stringify(JSON.parse(await readFile(rv)))); } catch (e) {}
+  try {
+    if (f) { const h = JSON.parse(await readFile(f)), keys = Object.keys(h.days || {}).sort().slice(-1500); healthMem = { updated:h.updated, errors:h.errors, days:Object.fromEntries(keys.map(k => [k, h.days[k]])) }; ls.set(HKEY, JSON.stringify(healthMem)); }
+    ls.set('wt-health-at', String(Date.now()));
+  } catch (e) {}
+  if ((health() || {}).updated !== was || ls.get('wt-reviews') !== rv0) { scoreMem = {}; refresh(); }
+}
 /* Union of this device and the cloud: newest version of each session wins, tombstones win over older copies. */
 const newest = (a, b) => { const o = { ...a }; Object.entries(b || {}).forEach(([k, v]) => { if (!o[k] || (v.at || '') > (o[k].at || '')) o[k] = v; }); return o; };
 function mergeRemote(p) {
@@ -958,18 +968,13 @@ async function restoreFromCloud(auto) {
 }
 async function fetchHealth(force) {
   const g = gist(); if (!g || !ls.get(TKEY)) return;
-  if (!force && Date.now() - (+ls.get('wt-health-at') || 0) < 30 * 60000) return;
-  try {
-    const r = await gh('/gists/' + g.id), rv = r.files['reviews.json'], f = r.files['health.json'];
-    if (rv) { try { ls.set('wt-reviews', JSON.stringify(JSON.parse(await readFile(rv)))); } catch (e) {} }
-    if (f) { const h = JSON.parse(await readFile(f)), keys = Object.keys(h.days || {}).sort().slice(-1500); healthMem = { updated:h.updated, errors:h.errors, days:Object.fromEntries(keys.map(k => [k, h.days[k]])) }; ls.set(HKEY, JSON.stringify(healthMem)); }
-    ls.set('wt-health-at', String(Date.now())); scoreMem = {}; refresh();
-  } catch (e) {}
+  if (!force && Date.now() - (+ls.get('wt-health-at') || 0) < 3 * 60000) return;
+  try { await takeHealth(await gh('/gists/' + g.id)); } catch (e) {}
 }
 $('#sync-save').addEventListener('click', async () => {
   const t = $('#gh-token').value.trim(); if (!t) return $('#gh-token').focus();
   ls.set(TKEY, t); $('#gh-token').value = ''; setSync('Connecting…');
-  try { if (!Object.keys(S()).length && await restoreFromCloud(true)) { fetchHealth(true); return; } await syncNow(); fetchHealth(true); }   // fresh phone: pull what the cloud has
+  try { if (!Object.keys(S()).length && await restoreFromCloud(true)) return; await syncNow(); }   // fresh phone: pull what the cloud has
   catch (e) { setSync(`Could not connect: ${e.message}.`, 'bad'); }
 });
 $('#sync-restore').addEventListener('click', async () => { if (!ls.get(TKEY)) return setSync('Paste a token first.', 'bad'); try { await restoreFromCloud(false); } catch (e) { setSync(`Restore failed: ${e.message}.`, 'bad'); } });

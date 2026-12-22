@@ -8,7 +8,7 @@ PWA for a 4-session Upper/Lower dumbbell program: set-by-set logging, form video
 - `sw.js`, `manifest.webmanifest`, icons: offline shell, install, Android share target. **Bump `CACHE` in `sw.js` on every deploy**, or installed copies keep the old files.
 - Weekly score, out of 100: lifting 40, protein 21, calories 14, steps 14, sleep 7, weigh-ins 4 (`SCORE` and `scoreWeek` in `app.js`).
 - The log syncs to a secret GitHub gist (`workout.json`) with a gist-scoped token pasted once under Guide and settings (the gear).
-- `health.json` in the same gist holds watch data (sleep, steps, resting HR, workouts) plus what you log in the Google Health app (weight, food, water), pulled from the Google Health API by `.github/workflows/health.yml` four times a day. Food lands as `days[d].food {kcal, protein, carbs, fat, fiber}`, `waterMl` and `meals[]`; the Progress tab compares it with the goals in `FOOD` (app.js). To backfill older data, run it once with a big number: `gh workflow run health.yml -f days=1100`.
+- `health.json` in the same gist holds watch data (sleep, steps, resting HR, workouts) plus what you log in the Google Health app (weight, food, water), pulled from the Google Health API by `.github/workflows/health.yml` every half hour in the daytime. Food lands as `days[d].food {kcal, protein, carbs, fat, fiber}`, `waterMl` and `meals[]`; the Progress tab compares it with the goals in `FOOD` (app.js). To backfill older data, run it once with a big number: `gh workflow run health.yml -f days=1100`.
 - `reviews.json` in the same gist holds the weekly coach notes (`{reviews:[{week, range, title, written, body[], focus[]}]}`, `**bold**` allowed). The Progress tab shows the latest one next to its own computed "What to work on" list.
 
 ## Connecting Google Health (one-time, ~10 minutes)
@@ -38,7 +38,7 @@ PWA for a 4-session Upper/Lower dumbbell program: set-by-set logging, form video
    ```bash
    gh secret set GIST_TOKEN
    ```
-9. Run it once and check: `gh workflow run health.yml`, then `gh run watch`. From then on it runs at 09:00, 13:30, 18:30 and 22:30 IST (GitHub often starts scheduled runs late); the app shows the data under Today, History and Progress.
+9. Run it once and check: `gh workflow run health.yml`, then `gh run watch`. From then on it is scheduled every half hour from 06:47 to 00:17 IST (GitHub often starts scheduled runs late or skips some); the app shows the data under Today, History and Progress.
 
 Secrets never touch the repo contents; the data lands only in your secret gist. If its ID ever leaks, run `tools/rotate_gist.sh` — it copies everything to a new secret gist, updates the secret, and offers to delete the old one; the app re-links by itself.
 
