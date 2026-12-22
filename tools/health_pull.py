@@ -169,6 +169,12 @@ def pull(h):
             errors.append(f'hrv list: {e}')
             rollup('daily-heart-rate-variability', 'hrv', lambda p: {'rmssd': num((p.get('heartRateVariabilityPersonalRange') or {}).get('averageHeartRateVariabilityMillisecondsMin'))})
     attempt('hrv', hrv)
+    # breathing asleep, and how far the night's skin temperature was from the watch's own baseline (its absolute reading means little)
+    attempt('breathing', lambda: daily_list('daily-respiratory-rate', 'dailyRespiratoryRate', 'daily_respiratory_rate', 'breath', lambda v: num(v.get('breathsPerMinute'))))
+    def skin(v):
+        n, b = v.get('nightlyTemperatureCelsius'), v.get('baselineTemperatureCelsius')
+        return None if n is None or b is None else round(n - b, 2)
+    attempt('skin temperature', lambda: daily_list('daily-sleep-temperature-derivations', 'dailySleepTemperatureDerivations', 'daily_sleep_temperature_derivations', 'skinTemp', skin))
 
     # ---- weight samples
     def weight():
