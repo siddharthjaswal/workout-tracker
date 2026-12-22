@@ -192,8 +192,9 @@ def pull(h):
         for d, ms in got.items(): day(d)['meals'] = sorted(ms, key=lambda m: m['at'] or '')
     attempt('nutrition meals', meals)
 
-    # ---- sleep: one record per night, keyed by the morning you woke up
+    # ---- sleep: one record per day, keyed by the morning you woke up
     def sleep():
+        got = {}
         for p in h.list('sleep', f'sleep.interval.civil_end_time >= "{f}"'):
             s = p.get('sleep') or {}
             iv = s.get('interval') or {}
@@ -213,8 +214,8 @@ def pull(h):
             rec = {'start': iv.get('startTime'), 'end': iv.get('endTime'), 'inBedMin': in_bed, 'asleepMin': asleep,
                    'awakeMin': num(summ.get('minutesAwake')), 'toFallAsleepMin': num(summ.get('minutesToFallAsleep')),
                    'stagesMin': stages, 'type': s.get('type')}
-            prev = day(d).get('sleep')
-            if not prev or (rec['inBedMin'] or 0) > (prev['inBedMin'] or 0): day(d)['sleep'] = rec   # keep the main sleep, not a nap
+            got.setdefault(d, []).append(rec)
+        for d, recs in got.items(): day(d)['sleep'] = merge_sleep(recs)
     attempt('sleep', sleep)
 
     # ---- exercise sessions
@@ -238,6 +239,23 @@ def pull(h):
     # days before the watch come back as zero steps and resting burn: that's no data, not a lazy day
     real = lambda v: v.get('steps') or any(v.get(k) for k in ('sleep', 'hr', 'restingHr', 'weightKg', 'food', 'meals', 'waterMl', 'exercises'))
     return {d: v for d, v in days.items() if real(v)}
+
+
+def merge_sleep(recs):
+    """Woke up and slept again: add the sleeps of one day together. The same sleep from two sources counts once."""
+    kept = []
+    for r in sorted(recs, key=lambda r: -(r['inBedMin'] or 0)):
+        shared = lambda k: ts_minutes(max(r['start'], k['start']), min(r['end'], k['end']))
+        if all(shared(k) <= (r['inBedMin'] or 0) / 2 for k in kept): kept.append(r)
+    kept.sort(key=lambda r: r['start'])
+    if len(kept) == 1: return kept[0]
+    total = lambda k: sum(r[k] or 0 for r in kept)
+    stages = {}
+    for r in kept:
+        for k, v in r['stagesMin'].items(): stages[k] = stages.get(k, 0) + (v or 0)
+    return {'start': kept[0]['start'], 'end': kept[-1]['end'], 'inBedMin': total('inBedMin'), 'asleepMin': total('asleepMin'),
+            'awakeMin': total('awakeMin'), 'toFallAsleepMin': kept[0]['toFallAsleepMin'], 'stagesMin': stages, 'type': kept[0]['type'],
+            'parts': [{'start': r['start'], 'end': r['end'], 'asleepMin': r['asleepMin']} for r in kept]}
 
 
 def gist_get(gid, tok):
