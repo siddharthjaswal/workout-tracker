@@ -1,7 +1,7 @@
 /* Offline shell. Each release is one complete, versioned set of files: bump CACHE on every deploy.
    Files are never refreshed one by one, so a page can't end up with new HTML and old scripts. */
-const CACHE = 'wt-v19';
-const CORE = ['./', './index.html', './app.css', './program.js', './bodymap.js', './app.js', './icons.svg', './fonts/archivo.woff2', './manifest.webmanifest', './icon.svg', './icon-192.png', './icon-512.png', './icon-maskable-512.png'];
+const CACHE = 'wt-v20';
+const CORE = ['./', './index.html', './app.css', './program.js', './bodymap.js', './app.js', './icons.svg', './fonts/archivo.woff2', './manifest.webmanifest', './icon.svg', './app-icon-192.png', './app-icon-512.png', './app-icon-maskable-512.png'];
 
 self.addEventListener('install', e => {
   // cache:'reload' skips the HTTP cache, so a release never picks up a file from the previous one

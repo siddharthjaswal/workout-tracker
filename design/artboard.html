@@ -22,7 +22,7 @@
   <p class="sub">The parts the app is drawn from. Everything here reads the live stylesheet, icon file and body map, so it can’t drift from the app. All numbers are samples.</p>
 
   <section><h2>Logo</h2>
-    <p>A dumbbell with each head cut across the middle. Left head is the A sessions, right head is B. Top halves are upper body, bottom halves are lower body. In the app header the halves light up as the week’s sessions get done; the app icon is the finished week.</p>
+    <p>A dumbbell with each head cut across the middle. Left head is the A sessions, right head is B. Top halves are upper body, bottom halves are lower body. In the app header the halves light up as the week’s sessions get done. The app icon shows the first one done.</p>
     <div class="rowx" id="week"></div>
     <div class="rowx" style="margin-top:36px;background:var(--raised);border-radius:16px;padding:24px" id="sizes"></div>
   </section>
@@ -55,7 +55,7 @@ const $ = s => document.querySelector(s), ic = n => `<svg class="i" aria-hidden=
 const half = (cx, top) => top ? `M${cx - 11},4L${cx + 11},4L${cx + 20},24L${cx - 20},24Z` : `M${cx - 11},52L${cx + 11},52L${cx + 20},32L${cx - 20},32Z`;
 const mark = (on, w) => `<svg viewBox="0 0 104 56" width="${w}" role="img" aria-label="Logo, ${on.filter(Boolean).length} of 4 halves lit">${[[24, 1], [24, 0], [80, 1], [80, 0]].map(([x, t], i) => `<path d="${half(x, t)}" stroke-width="4" stroke-linejoin="round" style="fill:var(--${on[i] ? 'load' : 'raised'});stroke:var(--${on[i] ? 'load' : 'raised'})"/>`).join('')}<rect x="33" y="22" width="38" height="12" rx="4" style="fill:var(--ink-2);stroke:var(--bg);stroke-width:4"/></svg>`;
 $('#week').innerHTML = [[0, 0, 0, 0, 'Saturday'], [1, 0, 0, 0, 'Upper A done'], [1, 1, 0, 0, 'Lower A done'], [1, 1, 1, 0, 'Upper B done'], [1, 1, 1, 1, 'Full week']].map(a => fig(mark(a.slice(0, 4), 150), a[4])).join('');
-$('#sizes').innerHTML = [128, 72, 48, 24].map(s => fig(`<img src="../icon.svg" width="${s}" height="${s}" alt="App icon at ${s} pixels">`, s + ' px')).join('') + fig(`<img src="../icon-maskable-512.png" width="96" height="96" style="border-radius:50%" alt="App icon cropped to a circle">`, 'Android, cropped to a circle');
+$('#sizes').innerHTML = [128, 72, 48, 24].map(s => fig(`<img src="../icon.svg" width="${s}" height="${s}" alt="App icon at ${s} pixels">`, s + ' px')).join('') + fig(`<img src="../app-icon-maskable-512.png" width="96" height="96" style="border-radius:50%" alt="App icon cropped to a circle">`, 'Android, cropped to a circle');
 const alt = (b, c) => fig(`<svg viewBox="0 0 96 96" width="96" style="background:var(--surface);border-radius:21px">${b}</svg>`, c);
 $('#alts').innerHTML = alt(`<circle cx="48" cy="48" r="28" fill="none" stroke="var(--raised)" stroke-width="11"/><path d="M48 20a28 28 0 1 1-28 28" fill="none" stroke="var(--load)" stroke-width="11"/>`, 'Week ring') + alt(`<path d="M18 28l13 40 17-34 17 34 13-40" fill="none" stroke="var(--load)" stroke-width="11" stroke-linejoin="round" stroke-linecap="round"/>`, 'Letter W') + alt([0, 1, 2, 3].map(i => `<rect x="${18 + i * 16}" y="${62 - i * 13}" width="11" height="${14 + i * 13}" rx="3" fill="var(--load)"/>`).join(''), 'Climbing bars');
 const css = getComputedStyle(document.documentElement);
