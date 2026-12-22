@@ -70,6 +70,21 @@ class Health:
         return r.get('rollupDataPoints', [])
 
 
+    def rollup(self, dtype, t0, t1, seconds):
+        body = {'range': {'startTime': t0, 'endTime': t1}, 'windowSize': f'{seconds}s'}
+        return http(API + dtype + '/dataPoints:rollUp', 'POST', body, self.h).get('rollupDataPoints', [])
+
+
+def hr_curve(points, start):
+    """Average heart rate for each minute of a workout, and the highest beat in it."""
+    per, top = {}, 0
+    for p in points:
+        v = p.get('heartRate') or {}
+        if v.get('beatsPerMinuteAvg') is None: continue
+        per[round(ts_minutes(start, p['startTime']))] = round(v['beatsPerMinuteAvg']); top = max(top, v.get('beatsPerMinuteMax') or 0)
+    return {'hr': [per.get(i) for i in range(max(per) + 1)], 'maxHr': round(top)} if per else {}
+
+
 def civil_date(c):
     """CivilDateTime {date:{year,month,day},time:{...}} | {year,month,day} | RFC3339 string -> 'YYYY-MM-DD'."""
     if isinstance(c, dict):
@@ -236,8 +251,18 @@ def pull(h):
                    'distanceKm': None if m.get('distanceMillimeters') is None else round(int(m['distanceMillimeters']) / 1e6, 2),
                    'zonesMin': {k.replace('Time', ''): round(secs(v) / 60) for k, v in z.items()} if z else None,
                    'source': (p.get('dataSource') or {}).get('recordingMethod')}
+            if (rec['activeMin'] or 0) >= 10 and rec['type'] not in ('WALKING', 'MOTORCYCLE'):
+                attempt('workout heart rate', lambda: rec.update(hr_curve(h.rollup('heart-rate', rec['start'], rec['end'], 60), rec['start'])))
             day(d).setdefault('exercises', []).append(rec)
     attempt('exercise', exercise)
+
+    # ---- where moderate, vigorous and peak start for this person, in beats a minute (Google adjusts them over time)
+    def zones():
+        for p in h.list('daily-heart-rate-zones', f'daily_heart_rate_zones.date >= "{f}"'):
+            v = p.get('dailyHeartRateZones') or {}
+            lo = {z.get('heartRateZoneType'): num(z.get('minBeatsPerMinute')) for z in v.get('heartRateZones') or []}
+            if lo.get('MODERATE') and civil_date(v.get('date')): day(civil_date(v['date']))['hrZones'] = [lo.get(k) for k in ('MODERATE', 'VIGOROUS', 'PEAK')]
+    attempt('heart rate zones', zones)
     # days before the watch come back as zero steps and resting burn: that's no data, not a lazy day
     real = lambda v: v.get('steps') or any(v.get(k) for k in ('sleep', 'hr', 'restingHr', 'weightKg', 'food', 'meals', 'waterMl', 'exercises'))
     return {d: v for d, v in days.items() if real(v)}
