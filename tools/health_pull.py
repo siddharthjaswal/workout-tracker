@@ -5,7 +5,7 @@ Env: GHEALTH_CLIENT_ID, GHEALTH_CLIENT_SECRET, GHEALTH_REFRESH_TOKEN, GIST_TOKEN
 Stdlib only, so it runs anywhere. Every data type is pulled independently: one failing never blocks the rest.
 Field names follow the v4 discovery document (health.googleapis.com/$discovery/rest?version=v4).
 """
-import json, os, sys, urllib.request, urllib.parse, urllib.error
+import json, os, sys, time, urllib.request, urllib.parse, urllib.error
 from datetime import date, datetime, timedelta, timezone
 
 API = 'https://health.googleapis.com/v4/users/me/dataTypes/'
@@ -22,12 +22,14 @@ DEBUG_TYPES = ('nutrition-log', 'hydration-log')
 
 def http(url, method='GET', body=None, headers=None):
     data = json.dumps(body).encode() if body is not None else None
-    req = urllib.request.Request(url, data=data, method=method, headers={'Content-Type': 'application/json', **(headers or {})})
-    try:
-        with urllib.request.urlopen(req, timeout=60) as r:
-            return json.load(r)
-    except urllib.error.HTTPError as e:
-        raise RuntimeError(f'{method} {url.split("?")[0]} -> {e.code}: {e.read().decode()[:300]}') from None
+    for wait in (2, 8, 30, None):   # a long backfill can hit the rate limit: back off and try again
+        req = urllib.request.Request(url, data=data, method=method, headers={'Content-Type': 'application/json', **(headers or {})})
+        try:
+            with urllib.request.urlopen(req, timeout=60) as r:
+                return json.load(r)
+        except urllib.error.HTTPError as e:
+            if wait and e.code in (429, 500, 502, 503, 504): time.sleep(wait); continue
+            raise RuntimeError(f'{method} {url.split("?")[0]} -> {e.code}: {e.read().decode()[:300]}') from None
 
 
 def access_token():
@@ -50,7 +52,7 @@ class Health:
 
     def list(self, dtype, flt):
         out, token = [], None
-        for _ in range(20):
+        for _ in range(200):
             q = {'filter': flt, 'pageSize': 1000}
             if token: q['pageToken'] = token
             r = http(API + dtype + '/dataPoints?' + urllib.parse.urlencode(q), headers=self.h)
@@ -105,12 +107,16 @@ def pull(h):
 
     # ---- daily rollups (exact value fields from the discovery doc)
     def rollup(dtype, key, pick):
-        d0, d1 = start, today + timedelta(days=1)
-        if dtype in ('heart-rate', 'total-calories', 'active-minutes', 'nutrition-log', 'hydration-log') and (d1 - d0).days > 14: d0 = d1 - timedelta(days=14)
-        for p in h.daily(dtype, d0, d1):
-            d = civil_date(p.get('civilStartTime'))
-            v = pick(p)
-            if d and v is not None: day(d)[key] = v
+        # the API caps each request (14 days for some types), so walk back from today in windows
+        span = timedelta(days=14 if dtype in ('heart-rate', 'total-calories', 'active-minutes', 'nutrition-log', 'hydration-log') else 30)
+        d1 = today + timedelta(days=1)
+        while d1 > start:
+            d0 = max(start, d1 - span)
+            for p in h.daily(dtype, d0, d1):
+                d = civil_date(p.get('civilStartTime'))
+                v = pick(p)
+                if d and v is not None: day(d)[key] = v
+            d1 = d0
     attempt('steps', lambda: rollup('steps', 'steps', lambda p: num((p.get('steps') or {}).get('countSum'))))
     attempt('total-calories', lambda: rollup('total-calories', 'calories', lambda p: num((p.get('totalCalories') or {}).get('kcalSum'))))
     attempt('distance', lambda: rollup('distance', 'distanceKm', lambda p: None if (p.get('distance') or {}).get('millimetersSum') is None else round(int(p['distance']['millimetersSum']) / 1e6, 2)))
@@ -229,7 +235,9 @@ def pull(h):
                    'source': (p.get('dataSource') or {}).get('recordingMethod')}
             day(d).setdefault('exercises', []).append(rec)
     attempt('exercise', exercise)
-    return days
+    # days before the watch come back as zero steps and resting burn: that's no data, not a lazy day
+    real = lambda v: v.get('steps') or any(v.get(k) for k in ('sleep', 'hr', 'restingHr', 'weightKg', 'food', 'meals', 'waterMl', 'exercises'))
+    return {d: v for d, v in days.items() if real(v)}
 
 
 def gist_get(gid, tok):
@@ -245,15 +253,19 @@ def main():
     g = gist_get(gid, gtok)
     existing = {}
     if GIST_FILE in g['files']:
-        try: existing = json.loads(g['files'][GIST_FILE]['content'] or '{}').get('days', {})
-        except Exception: existing = {}
+        # never fall back to an empty history here: this file is about to be overwritten
+        f = g['files'][GIST_FILE]
+        text = f['content']
+        if f.get('truncated'):   # GitHub cuts files over 1 MB in this reply
+            with urllib.request.urlopen(f['raw_url'], timeout=60) as r: text = r.read().decode()
+        existing = json.loads(text or '{}').get('days', {})
     for d, v in days.items():
         existing[d] = {**existing.get(d, {}), **v}
-    keep = sorted(existing)[-400:]
+    keep = sorted(existing)[-1500:]
     out = {'updated': datetime.now(timezone.utc).isoformat(timespec='seconds'), 'source': 'Google Health API via GitHub Actions',
            'range': [start.isoformat(), today.isoformat()], 'errors': errors, 'days': {d: existing[d] for d in keep}}
     if raw: out['debug'] = raw
-    http(f'https://api.github.com/gists/{gid}', 'PATCH', {'files': {GIST_FILE: {'content': json.dumps(out, indent=1)}}},
+    http(f'https://api.github.com/gists/{gid}', 'PATCH', {'files': {GIST_FILE: {'content': json.dumps(out, separators=(',', ':'))}}},
          {'Authorization': 'Bearer ' + gtok, 'Accept': 'application/vnd.github+json'})
     got = sorted(days)
     print(f'pulled {len(days)} day(s): {got[0] if got else "-"} .. {got[-1] if got else "-"}; gist updated')

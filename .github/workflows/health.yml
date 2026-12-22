@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       days:
-        description: 'How many days back to pull'
+        description: 'How many days back to pull (a big number backfills)'
         default: '14'
       debug:
         description: 'Save raw food/water API replies into the gist (1 = yes)'
@@ -20,7 +20,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Pull the last 14 days into the gist
+      - name: Pull into the gist
         env:
           GHEALTH_CLIENT_ID: ${{ secrets.GHEALTH_CLIENT_ID }}
           GHEALTH_CLIENT_SECRET: ${{ secrets.GHEALTH_CLIENT_SECRET }}
