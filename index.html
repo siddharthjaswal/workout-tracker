@@ -106,6 +106,18 @@
       <div class="row"><button class="btn main" id="sync-save" type="button">Save and sync</button><button class="btn" id="sync-restore" type="button">Restore from cloud</button><button class="btn quiet" id="sync-off" type="button">Disconnect</button></div>
     </section>
 
+    <section class="block" id="pull-box"><h2>Sync now button</h2>
+      <p class="sync" id="pull-status"></p>
+      <p class="hint">Fetches food, weight, steps and sleep from Google Health when you tap it, instead of waiting for the next scheduled pull. It needs its own token, set up once:</p>
+      <ol class="hint">
+        <li>Open <a href="https://github.com/settings/personal-access-tokens/new?name=Workout+Sync+now&amp;description=Lets+the+workout+app+start+the+Google+Health+pull&amp;expires_in=366&amp;actions=write" target="_blank" rel="noopener">this GitHub page</a>. The name, a one-year expiry and the <b>Actions</b> permission are filled in.</li>
+        <li>Under <b>Repository access</b>, choose <b>Only select repositories</b>, then <b>workout-tracker</b>.</li>
+        <li>Tap <b>Generate token</b>, copy it and paste it here.</li>
+      </ol>
+      <input type="password" id="pull-token" placeholder="github_pat_&hellip;" autocomplete="off" aria-label="Sync now token">
+      <div class="row"><button class="btn main" id="pull-save" type="button">Save and sync now</button></div>
+    </section>
+
     <section class="block"><h2>Placing the sessions</h2><ul>
       <li>Four sessions between Saturday and Friday, on any days. The week resets every Saturday and missed sessions don&rsquo;t roll over.</li>
       <li>Never two lifting sessions on one day. A day between the two upper sessions, and between the two lower ones, is ideal but not required.</li>

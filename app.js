@@ -307,12 +307,12 @@ function renderDayMeters() {
   else if (gap > 20 && left < gap * 8) say = `${gap} g of protein to go with ${kc(left)} kcal left. Whey (120 kcal, 24 g), soya chunks (30 g dry: 105 kcal, 16 g) or Greek yogurt (150 g: 100 kcal, 15 g) fit.`;
   else if (gap > 0) say = `${kc(left)} kcal and ${gap} g of protein left. Build the next meal around protein.`;
   else say = `${kc(left)} kcal left and protein is covered.`;
-  box.innerHTML = `<div class="headrow"><h2>Today so far</h2><span class="hint">${esc(updTxt())}</span></div><div class="meters">` +
+  box.innerHTML = `<div class="headrow"><div><h2>Today so far</h2><p class="hint" id="t-upd">${esc(pulling ? 'Takes about 30 seconds' : updTxt())}</p></div><button class="btn sm${pulling ? ' busy' : ''}" type="button" data-do="pull"${pulling ? ' disabled' : ''}>${icon('arrows-clockwise')}${pulling ? 'Syncing' : 'Sync now'}</button></div><div class="meters">` +
     m('fork-knife', 'Calories', f.kcal, FOOD.kcal, `<b>${f.kcal != null ? kc(f.kcal) : 0}</b> of ${kc(FOOD.kcal)}`, true) +
     m('bowl-food', 'Protein', f.protein, FOOD.protein, `<b>${f.protein ?? 0} g</b> of ${FOOD.protein} g`) +
     m('drop', 'Water', v.waterMl, FOOD.waterMl, v.waterMl ? `<b>${(v.waterMl / 1000).toFixed(1)} L</b> of ${FOOD.waterMl / 1000} L` : 'not logged') +
     m('footprints', 'Steps', v.steps, STEP_DAY, v.steps != null ? `<b>${kc(v.steps)}</b> of ${kc(STEP_DAY)}` : 'no data yet') +
-    m('moon', 'Sleep last night', sl, SLEEP_MIN, sl ? `<b>${fmtMin(sl)}</b> of 7h` : 'no data yet') + `</div><p class="nudge">${esc(say)}</p>`;
+    m('moon', v.sleep && v.sleep.parts ? `Sleep, in ${v.sleep.parts.length} parts` : 'Sleep last night', sl, SLEEP_MIN, sl ? `<b>${fmtMin(sl)}</b> of 7h` : 'no data yet') + `</div><p class="nudge">${esc(say)}</p>`;
 }
 const weighForm = id => { const t = weightOn(isoDate()), ds = weightDays(); return `<form class="weigh" data-weigh><input type="text" inputmode="decimal" id="${id}" aria-label="Today’s weight in kg" value="${t ?? ''}" placeholder="${ds.length ? weightOn(ds[ds.length - 1]).toFixed(1) : '70.0'}"><button class="btn sm" type="submit">${t != null ? 'Update' : 'Save'} today</button></form>`; };
 function renderWeightTile() {
@@ -551,7 +551,7 @@ function sessionBlock(s) {
 function renderDay() {
   const d = hDay, v = HD()[d] || {}, ss = sessionsOn(d), f = foodOn(d), xs = X().map((x, i) => ({ ...x, i })).filter(x => x.date === d), t = isoDate();
   const stat = (b, l) => `<div><b>${b}</b>${l}</div>`, stats = [
-    v.steps != null && stat(kc(v.steps), 'steps'), v.sleep && stat(fmtMin(v.sleep.asleepMin), 'asleep'), weightOn(d) != null && stat(weightOn(d).toFixed(1) + ' kg', 'weight'),
+    v.steps != null && stat(kc(v.steps), 'steps'), v.sleep && stat(fmtMin(v.sleep.asleepMin), v.sleep.parts ? `asleep, in ${v.sleep.parts.length} parts` : 'asleep'), weightOn(d) != null && stat(weightOn(d).toFixed(1) + ' kg', 'weight'),
     v.restingHr && stat(v.restingHr, 'resting heart rate'), v.hrv && v.hrv.rmssd != null && stat(v.hrv.rmssd + ' ms', 'heart rate variability'),
     f && stat(kc(f.kcal), 'kcal eaten'), f && f.protein != null && stat(f.protein + ' g', 'protein'), v.waterMl && stat((v.waterMl / 1000).toFixed(1) + ' L', 'water')].filter(Boolean);
   const walks = (v.exercises || []).filter(e => e.activeMin >= 3 && !(ss.length && e === liftWatch(d)));
@@ -842,6 +842,7 @@ const ACT = {
   delsess: b => { if (!confirm('Delete this session? This can’t be undone.')) return; delete S()[b.dataset.k]; bury([b.dataset.k]); saved(); renderHistory(); },
   delx: b => { if (!confirm('Delete this entry?')) return; const x = X().splice(+b.dataset.i, 1)[0]; if (x && x.at) bury(['x:' + x.at]); saved(); renderHistory(); },
   range: b => { pgRange = b.dataset.k; ls.set('pg-range', pgRange); renderProgress(); }, exday: b => { pgEx = b.dataset.k; renderLadders(); },
+  pull: () => { if (ls.get(TKEY) && ls.get(RKEY)) return pullNow(); location.hash = 'guide'; setTimeout(() => $(ls.get(TKEY) ? '#pull-box' : '#sync-box').scrollIntoView({ block:'start' }), 60); },
   sync: async () => { if (!ls.get(TKEY)) { location.hash = 'guide'; return; } clearTimeout(syncTimer); await syncNow(); const u = updTxt(); toast($('#sync-status').textContent + (u ? ` Food and watch data: ${u[0].toLowerCase() + u.slice(1)}.` : '')); },
 };
 document.addEventListener('click', ev => { const b = ev.target.closest('[data-do]'); if (b && !b.disabled && ACT[b.dataset.do]) ACT[b.dataset.do](b); });
@@ -895,7 +896,7 @@ function setSync(msg, cls = '') {
 const gist = () => loadJSON(GKEY, null);
 function showSyncInfo() { const g = gist(); $('#sync-info').innerHTML = g ? `Connected to gist <a href="https://gist.github.com/${esc(g.id)}" target="_blank" rel="noopener">${esc(g.id.slice(0, 8))}…</a> as ${esc(g.owner)}.` : ''; }
 async function gh(path, method = 'GET', body) {
-  const r = await fetch('https://api.github.com' + path, { method, body:body ? JSON.stringify(body) : undefined, headers:{ Authorization:'Bearer ' + ls.get(TKEY), Accept:'application/vnd.github+json', 'Content-Type':'application/json' } });
+  const r = await fetch('https://api.github.com' + path, { method, cache:'no-store', body:body ? JSON.stringify(body) : undefined, headers:{ Authorization:'Bearer ' + ls.get(TKEY), Accept:'application/vnd.github+json', 'Content-Type':'application/json' } });
   if (!r.ok) throw new Error(r.status === 401 ? 'token rejected' : r.status === 403 ? 'token lacks the gist scope' : 'GitHub ' + r.status);
   return r.json();
 }
@@ -966,6 +967,32 @@ async function restoreFromCloud(auto) {
   saveAll(); scoreMem = {}; refresh(); setSync(`Restored ${plural(p.sessions.length, 'session')} from your gist.`, 'ok');
   return true;
 }
+/* Sync now: start the Google Health pull on GitHub, wait for it (about 30 s), then sync. Needs its own token, because the gist one can't start it. */
+const RKEY = 'wt-gh-pull', WF = '/repos/siddharthjaswal/workout-tracker/actions/workflows/health.yml';
+let pulling = false, pullEvery = 3000, pullMax = 180000;
+async function ghRun(path, body) {
+  const r = await fetch('https://api.github.com' + WF + path, { method:body ? 'POST' : 'GET', cache:'no-store', body:body ? JSON.stringify(body) : undefined, headers:{ Authorization:'Bearer ' + ls.get(RKEY), Accept:'application/vnd.github+json', 'Content-Type':'application/json' } });
+  if (r.status === 401) throw new Error('GitHub rejected the Sync now token. It may have expired, so make a new one in settings');
+  if (r.status === 403 || r.status === 404) throw new Error('The Sync now token can’t start the pull. It needs Actions, read and write, on workout-tracker');
+  if (!r.ok) throw new Error('GitHub answered ' + r.status + '. Try again in a minute');
+  const t = await r.text(); return t ? JSON.parse(t) : null;
+}
+const lastRun = async () => (await ghRun('/runs?event=workflow_dispatch&per_page=1')).workflow_runs[0] || {};
+function setPull() { $('#pull-status').textContent = ls.get(RKEY) ? 'On. Sync now gets fresh data in about 30 seconds.' : 'Off. New food and weight arrive with the next scheduled pull.'; $('#pull-status').className = 'sync ' + (ls.get(RKEY) ? 'ok' : ''); }
+async function pullNow() {
+  if (pulling) return;
+  const show = on => { pulling = on; if (page === 'today') renderDayMeters(); };
+  show(true); let msg;
+  try {
+    const before = (await lastRun()).id; await ghRun('/dispatches', { ref:'main', inputs:{ days:'2' } });
+    let run = {}; const t0 = Date.now();
+    do { await new Promise(r => setTimeout(r, pullEvery)); run = await lastRun(); } while ((run.id === before || run.status !== 'completed') && Date.now() - t0 < pullMax);
+    if (run.id === before || run.status !== 'completed') msg = 'Google Health is taking longer than usual. Tap the cloud in a few minutes.';
+    else if (run.conclusion !== 'success') msg = 'The Google Health pull failed. Try again in a few minutes.';
+    else { while (syncing) await new Promise(r => setTimeout(r, 200)); clearTimeout(syncTimer); await syncNow(); msg = $('#sync-dot').classList.contains('ok') ? 'Up to date with Google Health.' : $('#sync-status').textContent; }
+  } catch (e) { msg = navigator.onLine ? (e instanceof TypeError ? 'Couldn’t reach GitHub. Try again in a minute' : e.message) + '.' : 'You’re offline. Try again when you’re connected.'; }
+  show(false); toast(msg);
+}
 async function fetchHealth(force) {
   const g = gist(); if (!g || !ls.get(TKEY)) return;
   if (!force && Date.now() - (+ls.get('wt-health-at') || 0) < 3 * 60000) return;
@@ -978,7 +1005,8 @@ $('#sync-save').addEventListener('click', async () => {
   catch (e) { setSync(`Could not connect: ${e.message}.`, 'bad'); }
 });
 $('#sync-restore').addEventListener('click', async () => { if (!ls.get(TKEY)) return setSync('Paste a token first.', 'bad'); try { await restoreFromCloud(false); } catch (e) { setSync(`Restore failed: ${e.message}.`, 'bad'); } });
-$('#sync-off').addEventListener('click', () => { [TKEY, GKEY, 'wt-synced'].forEach(ls.del); setSync('Cloud sync is off. Your data stays on this device.'); showSyncInfo(); });
+$('#sync-off').addEventListener('click', () => { [TKEY, GKEY, RKEY, 'wt-synced'].forEach(ls.del); setSync('Cloud sync is off. Your data stays on this device.'); showSyncInfo(); setPull(); });
+$('#pull-save').addEventListener('click', () => { const t = $('#pull-token').value.trim(); if (!t) return $('#pull-token').focus(); ls.set(RKEY, t); $('#pull-token').value = ''; setPull(); location.hash = 'today'; pullNow(); });
 addEventListener('online', () => { scheduleSync(); fetchHealth(false); });
 
 /* ---------- Pages: the hash decides. A session id opens Train on that session. ---------- */
@@ -1026,7 +1054,7 @@ const shared = acceptShare();
 if (shared) { history.replaceState(null, '', location.pathname + '#history'); toast(shared); }
 route();
 if (ls.get(TKEY)) { const last = ls.get('wt-synced'); setSync(last ? `Last synced at ${hhmm(last)}.` : 'Connected, not synced yet.', last ? 'ok' : ''); scheduleSync(); } else setSync('Off. Connect it so your log survives a reinstall and your phone and laptop stay in step.');
-showSyncInfo(); fetchHealth(false);
+showSyncInfo(); setPull(); fetchHealth(false);
 /* A new day rolled over while the app stayed open (installed PWA): move everything on to today. */
 let bootDate = isoDate();
 addEventListener('visibilitychange', () => { if (document.visibilityState !== 'visible') return; fetchHealth(false); if (isoDate() === bootDate) return; if (logDate === bootDate) logDate = isoDate(); if (hDay === bootDate) hDay = isoDate(); bootDate = isoDate(); scoreMem = {}; drafts = {}; refresh(); });
