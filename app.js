@@ -175,7 +175,30 @@ function weightRate() {
 const workoutsOn = d => ((HD()[d] || {}).exercises || []).filter(e => e.activeMin && e.type !== 'MOTORCYCLE');
 const watchLift = d => workoutsOn(d).find(e => /STRENGTH|WEIGHTLIFT|CIRCUIT/.test(e.type) && e.activeMin >= 15 && (e.avgHr || 99) >= 70);
 const otherWorkout = d => workoutsOn(d).filter(e => !/WALK/.test(e.type) && e.activeMin >= 20).sort((a, b) => b.activeMin - a.activeMin)[0];
-const liftWatch = d => ((HD()[d] || {}).exercises || []).find(e => /strength|weight/i.test(`${e.type} ${e.name}`));
+const liftWatch = d => ((HD()[d] || {}).exercises || []).filter(e => /strength|weight/i.test(`${e.type} ${e.name}`)).sort((a, b) => (b.activeMin || 0) - (a.activeMin || 0))[0];   // the workout itself, not a stray restart
+/* Effort: the watch sorts every minute of a workout into four heart-rate zones. */
+const ZONES = [['light', 'Light', 'var(--load-1)'], ['moderate', 'Moderate', 'var(--load-2)'], ['vigorous', 'Vigorous', 'var(--load-3)'], ['peak', 'Peak', 'var(--load)']];
+const hardMin = e => e && e.zonesMin ? (e.zonesMin.moderate || 0) + (e.zonesMin.vigorous || 0) + (e.zonesMin.peak || 0) : null;
+function usualHard(day, before) { const v = allSessions().filter(s => s.day === day && s.date < before && lifted(s)).map(s => hardMin(liftWatch(s.date))).filter(x => x != null); return v.length > 1 ? Math.round(avg(v)) : null; }
+function effortHTML(d, e, day) {
+  const h = hardMin(e); if (h == null) return '';
+  const z = ZONES.map(([k, n, c]) => ({ n, c, v:e.zonesMin[k] || 0 })), tot = sum(z.map(x => x.v)); if (!tot) return '';
+  const u = day && usualHard(day, d), i = HD()[d].exercises.indexOf(e);
+  return `<div class="effort"><p><b>${h} min</b> at moderate effort or harder.${u != null ? ` ${DAY_BY_ID[day].tag} usually gets ${u}.` : ''}</p>` +
+    `<div class="zbar" aria-hidden="true">${z.filter(x => x.v).map(x => `<i style="flex:${x.v};background:${x.c}"></i>`).join('')}</div>` +
+    `<div class="legend">${z.map(x => `<span><i style="background:${x.c}"></i>${x.n} <b>${x.v} min</b></span>`).join('')}</div>` +
+    (e.hr && e.hr.length > 4 ? `<div class="chart" data-hr="${d}|${i}"></div>` : '') +
+    `<p class="hint">${[e.hr && e.hr.length > 4 && HD()[d].hrZones ? `Dashed lines: moderate starts at ${HD()[d].hrZones[0]} beats a minute, vigorous at ${HD()[d].hrZones[1]}` : '', e.avgHr ? `Average heart rate ${e.avgHr}${e.maxHr ? `, highest ${e.maxHr}` : ''}` : '', e.kcal ? `${kc(e.kcal)} kcal` : '', e.azm ? plural(e.azm, 'zone minute') : ''].filter(Boolean).join('. ')}.</p></div>`;
+}
+/* Fill the heart-rate charts once their boxes are on the page and have a width. */
+function drawHr(root) {
+  root.querySelectorAll('[data-hr]').forEach(box => {
+    const [d, i] = box.dataset.hr.split('|'), v = HD()[d], e = v.exercises[+i], t0 = new Date(e.start).getTime(), [mod, vig, peak] = v.hrZones || [];
+    const zone = b => mod == null ? '' : b >= peak ? 'peak' : b >= vig ? 'vigorous' : b >= mod ? 'moderate' : 'light';
+    lineChart(box, { label:'Heart rate through the workout', h:170, color:'var(--load)', end:false, lines:[mod, vig], yFmt:x => String(Math.round(x)),
+      rows:e.hr.map((b, m) => { const t = hhmm(new Date(t0 + m * 60000).toISOString()); return { key:t, lab:t, title:t, v:b }; }), tip:r => [[r.v != null ? r.v + ' bpm' : 'No reading', zone(r.v)]] });
+  });
+}
 
 /* ---------- Targets and the weekly score ---------- */
 const STEP_DAY = 10000, STEP_WEEK = 55000, SLEEP_MIN = 420, ZERO_STEPS = 5000, WALK = 8000;
@@ -373,12 +396,12 @@ function exLadder(i) {
     `<ol class="ladder" aria-label="Ladder">${e.steps.map((s, j) => `<li class="${j < c.i ? 'past' : j === c.i ? 'here' : ''}"${j === c.i ? ' aria-current="step"' : ''}>${esc(s.k)}</li>`).join('')}</ol>` +
     `<div class="ladder-act">${c.next && a.kind !== 'up' ? `<button class="btn sm quiet" type="button" ${mu(a)}>Move up early</button>` : ''}${c.i ? `<button class="btn sm quiet" type="button" data-do="back" data-day="${trainDay}" data-i="${i}">Step back</button>` : ''}</div>`;
 }
-const ytHTML = ([id, by]) => `<button class="yt" type="button" data-do="video" data-yt="${id}" data-by="${esc(by)}" aria-label="Play the form video by ${esc(by)}"><img loading="lazy" src="https://i.ytimg.com/vi/${id}/hqdefault.jpg" alt=""><span class="play">${icon('play')}</span><span class="cap">${esc(by)}</span></button>`;
+const ytHTML = ([id, by]) => `<button class="yt" type="button" data-do="video" data-yt="${id}" data-by="${esc(by)}" aria-label="Play the form video by ${esc(by)}"><img loading="lazy" src="https://i.ytimg.com/vi/${id}/hqdefault.jpg" alt=""><span class="play">${icon('play')}</span></button>`;
 function exBody(i) {
   const e = tday().ex[i], c = cur(tday(), e), last = entriesOf(trainDay, e.n, logDate)[0], hold = holdTxt(c);
   const range = c.mixed ? '' : c.sets[0].hi ? `${c.sr}. ` : '';
   return `<p class="now">${esc(c.st.now)}</p><p class="hint">${esc(range)}${hold ? esc(hold) + '. ' : ''}${last ? `Last time, ${niceDate(last.date)}: ${esc(resultText(last) || (last.s === 'fail' ? 'couldn’t' : 'skipped'))}${last.note ? ` (“${esc(last.note)}”)` : ''}${good(last) && !counts(c, last) ? ', on an earlier step' : ''}.` : 'First time.'}</p>` +
-    `<div class="x-sets">${exSets(i)}</div><div class="x-ladder">${exLadder(i)}</div><div class="formbox"><p>${esc(e.cue)}</p>${ytHTML(e.v)}</div>`;
+    `<div class="x-sets">${exSets(i)}</div><div class="x-ladder">${exLadder(i)}</div><div class="formbox"><p>${esc(e.cue)}</p>${ytHTML(c.st.v || e.v)}</div>`;
 }
 function renderEx(i) {
   const li = $(`#x${i}`), h = exHead(i), open = openEx === i;
@@ -413,7 +436,8 @@ function renderTrainEnd() {
   if (!st.complete) { box.innerHTML = `<div class="row"><button class="btn" type="button" data-do="finish">Finish here, skip the rest</button></div>`; return; }
   const txt = [`${st.good} of ${st.total} exercises done`, st.fail ? `${st.fail} couldn’t` : '', st.skip ? `${st.skip} skipped` : ''].filter(Boolean).join(', ');
   box.innerHTML = `<section class="finish"><h2>${esc(d.tag)} logged</h2><p class="sub">${txt}${st.start ? `, ${spanTxt(st)}` : ''}.</p><div class="pick"><span>How was it?</span>${Object.entries(FEEL).map(([k, [v, ic]]) => `<button type="button" data-do="feel" data-k="${k}" aria-pressed="${s.feel === k}">${icon(ic)}${v}</button>`).join('')}</div>` +
-    `<textarea data-ch="snote" placeholder="Anything to remember about this session" aria-label="Session note">${esc(s.note)}</textarea></section>`;
+    `<textarea data-ch="snote" placeholder="Anything to remember about this session" aria-label="Session note">${esc(s.note)}</textarea>${effortHTML(logDate, liftWatch(logDate), d.id) || (logDate === isoDate() && ls.get(TKEY) ? '<p class="hint" style="margin-top:14px">Effort and heart rate show here once your watch has synced. Tap Sync now on Today to fetch them.</p>' : '')}</section>`;
+  drawHr(box);
 }
 function renderSeg() {
   $('#tr-seg').innerHTML = DAYS.map(d => `<button type="button" data-do="day" data-k="${d.id}" aria-pressed="${d.id === trainDay}">${(w => w && (w.date !== isoDate() || sessionStats(d, w).complete))(thisWeekSession(d.id)) ? icon('check') : ''}${d.tag}</button>`).join('');
@@ -542,11 +566,11 @@ function showYear(y) {
   const weeks = tileWeeks(), box = $('#h-tiles'), size = parseFloat(getComputedStyle(box.firstChild).getPropertyValue('--s')) + 3, i = weeks.findIndex(w => yearOf(w) === y), last = weeks.filter(w => yearOf(w) === y).length + i;
   hYear = y; box.scrollLeft = i === 0 ? 0 : Math.min(i * size, last * size + 33 - box.clientWidth > i * size ? i * size : last * size + 33 - box.clientWidth); renderYears(weeks);
 }
-function sessionBlock(s) {
+function sessionBlock(s, n) {
   const day = DAY_BY_ID[s.day], st = sessionStats(day, s), w = liftWatch(s.date), names = [...day.ex.map(e => e.n).filter(n => s.ex[n]), ...Object.keys(s.ex).filter(n => !day.ex.some(e => e.n === n))];
-  const meta = [`${st.good} of ${st.total} exercises`, spanTxt(st), w && w.activeMin ? `${w.activeMin} min on the watch${w.avgHr ? `, average heart rate ${w.avgHr}` : ''}` : '', s.energy ? `energy ${ENERGY[s.energy].toLowerCase()}` : '', s.feel ? `felt ${FEEL[s.feel][0].toLowerCase()}` : ''].filter(Boolean);
+  const meta = [`${st.good} of ${st.total} exercises`, spanTxt(st), w && w.activeMin ? `${w.activeMin} min on the watch${w.avgHr && hardMin(w) == null ? `, average heart rate ${w.avgHr}` : ''}` : '', s.energy ? `energy ${ENERGY[s.energy].toLowerCase()}` : '', s.feel ? `felt ${FEEL[s.feel][0].toLowerCase()}` : ''].filter(Boolean);
   return `<div class="headrow" style="margin-top:14px"><h3>${esc(day.tag)}</h3><span><button class="btn sm" type="button" data-do="edit" data-day="${s.day}" data-d="${s.date}">${icon('pencil-simple')}Edit</button> <button class="btn sm danger" type="button" data-do="delsess" data-k="${skey(s.day, s.date)}" aria-label="Delete this session">${icon('trash')}</button></span></div>` +
-    `<p class="hint">${esc(meta.join(', '))}</p><ul class="res">${names.map(n => { const r = s.ex[n]; return `<li class="${r.s}">${icon(good(r) ? 'check' : r.s === 'fail' ? 'hand-palm' : 'skip-forward')}<span>${esc(exName(n))}</span><span class="r">${esc(resultText(r) || (r.s === 'fail' ? 'couldn’t' : 'skipped'))}</span>${r.note ? `<span class="q">${esc(r.note)}</span>` : ''}</li>`; }).join('')}</ul>${s.note ? `<p class="notetxt">${esc(s.note)}</p>` : ''}`;
+    `<p class="hint">${esc(meta.join(', '))}</p>${n ? '' : effortHTML(s.date, w, s.day)}<ul class="res">${names.map(n => { const r = s.ex[n]; return `<li class="${r.s}">${icon(good(r) ? 'check' : r.s === 'fail' ? 'hand-palm' : 'skip-forward')}<span>${esc(exName(n))}</span><span class="r">${esc(resultText(r) || (r.s === 'fail' ? 'couldn’t' : 'skipped'))}</span>${r.note ? `<span class="q">${esc(r.note)}</span>` : ''}</li>`; }).join('')}</ul>${s.note ? `<p class="notetxt">${esc(s.note)}</p>` : ''}`;
 }
 function renderDay() {
   const d = hDay, v = HD()[d] || {}, ss = sessionsOn(d), f = foodOn(d), xs = X().map((x, i) => ({ ...x, i })).filter(x => x.date === d), t = isoDate();
@@ -557,11 +581,12 @@ function renderDay() {
   const walks = (v.exercises || []).filter(e => e.activeMin >= 3 && !(ss.length && e === liftWatch(d)));
   $('#h-day').innerHTML = `<section class="day"><div class="headrow"><h2>${longDate(d)}${d.slice(0, 4) === t.slice(0, 4) ? '' : ' ' + d.slice(0, 4)}</h2><button class="iconbtn" type="button" data-do="pick" data-d="${addDays(d, -1)}" aria-label="Day before">${icon('caret-left')}</button><button class="iconbtn" type="button" data-do="pick" data-d="${addDays(d, 1)}" aria-label="Day after"${d >= t ? ' disabled style="opacity:.3"' : ''}>${icon('caret-right')}</button></div>` +
     (ss.length ? ss.map(sessionBlock).join('') : `<p class="hint">${watchLift(d) ? 'The watch recorded lifting, but no sets were logged.' : 'No lifting session.'}</p>`) +
-    walks.map(e => `<p class="facts"><span>${icon(/walk|run|hik/i.test(e.name || e.type) ? 'person-simple-walk' : 'timer')}<b>${esc(e.name || e.type)}</b> ${e.activeMin} min at ${hhmm(e.start)}${e.avgHr && !/WALK|MOTOR/.test(e.type) ? `, average heart rate ${e.avgHr}` : ''}</span></p>`).join('') +
+    walks.map(e => `<p class="facts"><span>${icon(/walk|run|hik/i.test(e.name || e.type) ? 'person-simple-walk' : 'timer')}<b>${esc(e.name || e.type)}</b> ${e.activeMin} min at ${hhmm(e.start)}${/WALK/.test(e.type) && hardMin(e) ? `, ${hardMin(e)} min at moderate effort or harder` : ''}</span></p>${/WALK|MOTOR/.test(e.type) || e.activeMin < 10 ? '' : effortHTML(d, e)}`).join('') +
     xs.map(x => `<div class="headrow" style="margin:10px 0 0"><span><b>${esc(x.type)}</b>${x.dur ? `, ${esc(x.dur)} min` : ''}${x.note ? `<span class="notetxt" style="display:block;margin:0">${esc(x.note)}</span>` : ''}</span><button class="btn sm danger" type="button" data-do="delx" data-i="${x.i}" aria-label="Delete ${esc(x.type)}">${icon('trash')}</button></div>`).join('') +
     (stats.length ? `<div class="stats">${stats.join('')}</div>` : '') +
     (f && (v.meals || []).length ? `<details><summary>What you ate (${v.meals.length})</summary><ul class="meals">${v.meals.map(m => `<li><span>${esc(m.name)}</span><span>${m.kcal} kcal${m.protein != null ? `, ${m.protein} g` : ''}</span></li>`).join('')}</ul></details>` : '') +
     (hAdd ? addForm() : `<div class="row">${ss.length ? '' : `<button class="btn sm" type="button" data-do="add">${icon('calendar-plus')}Add a session or walk</button>`}${ss.length ? `<button class="btn sm quiet" type="button" data-do="add">${icon('plus')}Add a walk or note</button>` : ''}</div>`) + `</section>`;
+  drawHr($('#h-day'));
 }
 const addForm = () => `<div style="margin-top:16px">${sessionsOn(hDay).length ? '' : `<p class="hint">Which session?</p><div class="row" style="margin-top:8px">${DAYS.map(d => `<button class="btn sm" type="button" data-do="edit" data-day="${d.id}" data-d="${hDay}">${d.tag}</button>`).join('')}</div><p class="hint" style="margin-top:16px">Or something else</p>`}` +
   `<form class="addx" data-addx><label>Type<select name="type"><option>Walk / steps</option><option>Stairs</option><option>Rest day</option><option>Other</option></select></label><label>Minutes<input name="dur" type="text" inputmode="numeric" placeholder="45"></label><label class="all">Note<input name="note" type="text" placeholder="Felt fresh"></label><button class="btn main" type="submit">Add</button><button class="btn quiet" type="button" data-do="add">Cancel</button></form></div>`;
@@ -644,23 +669,25 @@ function barChart(host, { label, rows, series, target, targetLabel, yStep, yFmt,
   wire(svg, W, n, sx => Math.floor((sx - L) / band), (i, x, yy) => { groups.forEach((g, j) => g.classList.toggle('on', j === i)); showTip(x, yy, rows[i].title, tip(rows[i])); }, i => [cx(i), y(tot[i] || 0)], onPick && (i => onPick(rows[i])));
 }
 /* A line with gaps where data is missing, an end label, and optional dots behind it. rows: [{key, title, v, dot}] */
-function lineChart(host, { label, rows, yFmt, tip, h = 176, unit = '', step:forced, endFmt, join }) {
+function lineChart(host, { label, rows, yFmt, tip, h = 176, unit = '', step:forced, endFmt, join, color = 'var(--v-aqua)', end = true, lines = [] }) {
   host.replaceChildren();
   const vals = rows.flatMap(r => [r.v, r.dot]).filter(v => v != null); if (!vals.length) return noData(host, 'No data in this range yet.');
+  lines = lines.filter(v => v != null && v <= Math.max(...vals) + 25); vals.push(...lines);
   const W = Math.max(240, host.clientWidth), L = 42, R = 14, T = 22, B = 22, PH = h - T - B, PW = W - L - R, n = rows.length;
   let lo = Math.min(...vals), hi = Math.max(...vals); const step = forced ? forced(hi - lo) : niceStep(Math.max(1, (hi - lo + 4) / 3)), room = forced ? step * .4 : 1;
   lo = Math.floor((lo - room) / step) * step; hi = Math.ceil((hi + room) / step) * step;
   const x = i => n === 1 ? L + PW / 2 : L + i * PW / (n - 1), y = v => T + PH - (v - lo) / (hi - lo) * PH, svg = frame(host, W, h, label);
   gridY(svg, L, R, W, range(lo, hi, step), y, yFmt, lo);
+  lines.forEach(v => { svgEl('line', { x1:L, x2:W - R, y1:y(v), y2:y(v), stroke:'var(--ink-2)', 'stroke-width':1.5, 'stroke-dasharray':'6 4' }, svg); });
   rows.forEach((r, i) => { if (r.dot != null) svgEl('circle', { cx:x(i), cy:y(r.dot), r:n > 70 ? 3 : 4, fill:'var(--v-awake)', stroke:'var(--bg)', 'stroke-width':2 }, svg); });
-  const dotAt = i => svgEl('circle', { cx:x(i), cy:y(rows[i].v), r:4.5, fill:'var(--v-aqua)', stroke:'var(--bg)', 'stroke-width':2 }, svg);
+  const dotAt = i => svgEl('circle', { cx:x(i), cy:y(rows[i].v), r:4.5, fill:color, stroke:'var(--bg)', 'stroke-width':2 }, svg);
   let d = '', pen = false;
   rows.forEach((r, i) => { if (r.v == null) { pen = false; return; } d += `${pen ? 'L' : 'M'}${x(i).toFixed(1)},${y(r.v).toFixed(1)}`; pen = true; if ((i === 0 || rows[i - 1].v == null) && (i === n - 1 || rows[i + 1].v == null)) dotAt(i); });
   const known = rows.map((r, i) => i).filter(i => rows[i].v != null);
   if (join) known.forEach((i, k) => { if (k && i - known[k - 1] > 1) svgEl('line', { x1:x(known[k - 1]), y1:y(rows[known[k - 1]].v), x2:x(i), y2:y(rows[i].v), stroke:'var(--v-aqua)', 'stroke-width':1.5, 'stroke-dasharray':'3 5', opacity:.7 }, svg); });   // a gap in the data, not a measured line
-  svgEl('path', { d, fill:'none', stroke:'var(--v-aqua)', 'stroke-width':2.5, 'stroke-linejoin':'round', 'stroke-linecap':'round' }, svg);
+  svgEl('path', { d, fill:'none', stroke:color, 'stroke-width':2.5, 'stroke-linejoin':'round', 'stroke-linecap':'round' }, svg);
   let li = n - 1; while (li >= 0 && rows[li].v == null) li--;
-  if (li >= 0) { dotAt(li); const t = svgText(svg, { x:x(li) > W - 50 ? W - 2 : x(li), y:y(rows[li].v) - 12, 'text-anchor':x(li) > W - 50 ? 'end' : 'middle', class:'end' }, (endFmt || yFmt)(rows[li].v) + unit); t.setAttribute('style', 'paint-order:stroke;stroke:var(--bg);stroke-width:4px'); }
+  if (li >= 0 && end) { dotAt(li); const t = svgText(svg, { x:x(li) > W - 50 ? W - 2 : x(li), y:y(rows[li].v) - 12, 'text-anchor':x(li) > W - 50 ? 'end' : 'middle', class:'end' }, (endFmt || yFmt)(rows[li].v) + unit); t.setAttribute('style', 'paint-order:stroke;stroke:var(--bg);stroke-width:4px'); }
   const xh = svgEl('line', { class:'xh', y1:T, y2:T + PH, stroke:'var(--ink-3)', 'stroke-width':1, visibility:'hidden' }, svg);
   xLabels(svg, n, PW, x, h - 4, rows, true);
   wire(svg, W, n, sx => n === 1 ? 0 : Math.round((sx - L) / (PW / (n - 1))), (i, cx, cy) => { xh.setAttribute('x1', x(i)); xh.setAttribute('x2', x(i)); xh.setAttribute('visibility', 'visible'); showTip(cx, cy, rows[i].title, tip(rows[i])); }, i => [x(i), rows[i].v != null ? y(rows[i].v) : T + PH / 2]);
@@ -702,6 +729,16 @@ function renderLifts(dates) {
   const rows = buckets(all, by).map(b => ({ ...b, vals:[b.days.filter(did).length] })), best = rows.reduce((a, r) => r.vals[0] >= a.vals[0] ? r : a, rows[0]);
   barChart($('#ch-lifts'), { label:`Lifting days per ${by}`, rows, series:[{ color:'var(--v-yellow)' }], yStep:by === 'week' ? 1 : 5, yFmt:String, h:200, caps:r => r === best && r.vals[0] ? r.vals[0] : '', target:by === 'week' ? 4 : 0, targetLabel:'goal 4', tip:r => [[String(r.vals[0]), r.vals[0] === 1 ? 'lifting day' : 'lifting days']] });
   $('#pg-lifts').textContent = by === 'month' && best.vals[0] ? `Best month: ${best.title}, with ${best.vals[0]}. Days before 13 October 2026 come from the watch.` : `Days with lifting, by week. ${by === 'week' ? 'Pick 1 year or All to see further back.' : ''}`;
+}
+/* Minutes in each effort zone: one column per workout, or the average workout of each month for long ranges. */
+function renderEffort(dates) {
+  const day = bucketOf(dates.length) === 'day', w = d => { const e = liftWatch(d) || watchLift(d); return e && e.activeMin >= 15 && hardMin(e) != null ? e : null; }, tags = liftDates(), Z = [...ZONES].reverse(), r0 = v => v == null ? null : Math.round(v);
+  const rows = (day ? dates.filter(w).map(d => ({ key:d, days:[d], title:`${tags[d] ? tags[d].join(', ') : 'Lifting'}, ${niceDate(d)}` })) : buckets(dates, 'month').map(b => ({ ...b, days:b.days.filter(w) })))
+    .map(r => ({ ...r, vals:Z.map(([k]) => r0(avg(r.days.map(d => w(d).zonesMin[k] || 0))) || 0), hard:r0(avg(r.days.map(d => hardMin(w(d))))), hr:r0(avg(r.days.map(d => w(d).avgHr).filter(Boolean))) }));
+  const some = rows.some(r => r.days.length); $('#pg-effort').hidden = !some; if (!some) return;
+  barChart($('#ch-effort'), { label:'Minutes in each effort zone per workout', rows, series:Z.map(z => ({ color:z[2] })), yStep:20, yFmt:String, h:216,
+    tip:r => r.days.length ? [[`${r.hard} min`, `moderate or harder${day ? '' : ', average'}`], ...Z.map(([, n, c], i) => [`${r.vals[i]} min`, n.toLowerCase(), c]), ...(r.hr ? [[r.hr + ' bpm', 'average heart rate']] : [])] : [['No workouts', '']] });
+  $('#effort-note').textContent = `${day ? 'Each column is one workout' : 'Each column is the average workout of that month'}. The brighter it is, the higher your heart rate. Lower body days run higher, so compare like with like.`;
 }
 function renderScoreChart() {
   const weeks = trainWeeks(), now = weekRange()[0]; if (!weeks.includes(pgWeek)) pgWeek = now;
@@ -791,7 +828,7 @@ function renderProgress() {
   $('#pg-empty').hidden = !empty; $('#pg-body').hidden = empty;
   if (empty) { $('#pg-empty').innerHTML = ls.get(TKEY) ? '<h2>Fetching your log</h2><p>If nothing appears, check the sync line in <a href="#guide">Guide and settings</a>.</p>' : '<h2>This device doesn’t have your log yet</h2><p>Your log lives on the device where you train, plus your private cloud copy. To see it here, paste your token in <a href="#guide">Guide and settings</a> and tap <b>Save and sync</b>.</p>'; return; }
   $('#pg-range').innerHTML = Object.entries(RANGES).sort((a, b) => (a[0] === 'all') - (b[0] === 'all')).map(([k, v]) => `<button type="button" data-do="range" data-k="${k}" aria-pressed="${k === pgRange}">${v}</button>`).join('');
-  renderWeight(dates); renderLifts(dates); renderScoreChart(); renderInsights(H); renderMuscles(); renderCoach(); renderLadders(); renderWeeks(H); renderDaily(dates.slice(-120), H);
+  renderWeight(dates); renderLifts(dates); renderEffort(dates); renderScoreChart(); renderInsights(H); renderMuscles(); renderCoach(); renderLadders(); renderWeeks(H); renderDaily(dates.slice(-120), H);
   $('#pg-nohealth').hidden = has; $('#pg-health').hidden = !has; if (!has) return;
   const by = bucketOf(dates.length), B = buckets(dates), A = 'var(--v-aqua)', one = b => b.days.length === 1 && by === 'day', mean = (b, f) => avg(b.days.map(d => H[d] ? f(H[d]) : null));
   const T1 = b => b.title + (one(b) && lifts[b.key] ? `, ${lifts[b.key].join(', ')}` : ''), mark = by === 'day' ? r => !!lifts[r.key] : null, pd = perDay(by), r0 = v => v == null ? null : Math.round(v);
@@ -834,7 +871,7 @@ const ACT = {
   energy: b => { setMeta('energy', b.dataset.k); renderTrainHead(); }, feel: b => { setMeta('feel', b.dataset.k); renderTrainEnd(); },
   finish: () => { const s = tsess(true), now = new Date().toISOString(); tday().ex.forEach(e => { const r = s.ex[e.n]; if (!r) s.ex[e.n] = { s:'skip', w:cur(tday(), e).w, sets:0, reps:null, note:'', at:now }; else delete r.part; }); touch(s); saved(); openEx = null; drafts = {}; renderTrain(); },
   totoday: () => { goTrain(trainDay); renderTrain(); },
-  video: b => { const f = document.createElement('div'); f.className = 'yt'; f.innerHTML = `<iframe src="https://www.youtube-nocookie.com/embed/${b.dataset.yt}?autoplay=1&rel=0&playsinline=1" title="Form video" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen></iframe>`; b.replaceWith(f); },
+  video: b => { const f = document.createElement('div'); f.className = 'yt'; f.innerHTML = `<iframe src="https://www.youtube-nocookie.com/embed/${b.dataset.yt}?autoplay=1&rel=0&playsinline=1&iv_load_policy=3" title="Form video" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen></iframe>`; b.replaceWith(f); },
   year: b => showYear(b.dataset.k), metric: b => { hMetric = b.dataset.k; ls.set('h-metric', hMetric); renderTiles(); }, pick: b => pickDay(b.dataset.d), add: () => { hAdd = !hAdd; renderDay(); },
   gowday: b => { pickDay(b.dataset.d); $('#h-day').scrollIntoView({ block:'center', behavior:'smooth' }); },
   gowk: b => { pgWeek = b.dataset.w; location.hash = 'progress'; },

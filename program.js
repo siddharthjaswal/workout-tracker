@@ -2,14 +2,14 @@
    Each exercise: n name, m muscles in words, mus {group: 1 primary | .5 helper}, sr 'sets × reps', w weight per '2×'/'1×' dumbbell,
    hold, rest, v video, cue, steps[].
    steps[] is the ladder. Step 0 is where the plan starts; the app remembers which step you're on (synced as `steps`).
-   A step can override sr / w / hold / rest, and `set` lists sets one by one when they differ: [weight, low reps, high reps].
+   A step can override sr / w / hold / rest / v, and `set` lists sets one by one when they differ: [weight, low reps, high reps].
    `ladder` shares one position between exercises that move up together.
    `from` (on step 0) ignores results logged before that date when deciding whether you've earned the next step. */
 const V = {
   flatPress:['5Y3VZsLb1Ys','Jack Hanrahan Fitness'], row1:['gfUg6qWohTk','ATHLEAN-X'], pushup:['zF0jbubK_jU','BuiltLean'],
   curl:['XE_pHwbst04','Fit Father Project'], lateral:['ssAo_xwFt5c','Brendan Wong'],
   bss:['hiLF_pF3EJM','ATHLEAN-X'], frontSquat:['hZI8Yy5elZs','NASM'], rdl:['aa57T45iFSE','NASM'], hipThrust:['29OfN4ztW_g','J2FIT'],
-  calf:['SVtg-1loH4c','Colossus Fitness'], hollow:['HAfUt2Cco74','Zack Henderson'],
+  calf:['HvvqTpTongY','Live Lean TV'], calf1:['RodSTSylf94','Live Lean TV'], hollow:['HAfUt2Cco74','Zack Henderson'],
   ohp:['fuQpuu--bMI','That Fit Friend'], csRow:['llFTFDwmGcw','Colossus Fitness'], inclinePress:['awEEyL5zGvU','Colossus Fitness'],
   hammer:['G7hy-AxQwcQ','Colossus Fitness'], skull:['8ncEJDm7Cig','Lean Physique Lab'],
   slRdl:['Zfr6wizR8rs','Squat University'], revLunge:['u_zSfK5ZFU4','BuiltLean'], stepUp:['DxUNi119Qzs','PureGym'],
@@ -127,9 +127,9 @@ const DAYS = [
       cue:'Upper back on the flat bench, dumbbells on the hips, chin tucked, drive the heels, finish with ribs down and glutes squeezed.' },
     { n:'Calf raise', m:'Calves', mus:{ calves:1 }, sr:'3 × 15-20', w:'2×10', rest:'45s', v:V.calf, steps:[
         { k:'3 × 20', now:'Full stretch at the bottom. Aim for 3 × 20 at 10 kg.' },
-        { k:'Single leg', now:'One leg at a time with one 10 kg dumbbell, other hand on the wall.', w:'1×10', hold:'same side as the working leg', sr:'3 × 10-20 / leg' },
-        { k:'2s pause', now:'Single leg, hold the top for 2s.', w:'1×10', hold:'same side as the working leg', sr:'3 × 10-15 / leg' } ],
-      cue:'Toes on a step, full stretch at the bottom, pause at the top.' },
+        { k:'Single leg', v:V.calf1, now:'One leg at a time with one 10 kg dumbbell, other hand on the wall.', w:'1×10', hold:'same side as the working leg', sr:'3 × 10-20 / leg' },
+        { k:'2s pause', v:V.calf1, now:'Single leg, hold the top for 2s.', w:'1×10', hold:'same side as the working leg', sr:'3 × 10-15 / leg' } ],
+      cue:'Balls of the feet on a stair or a sturdy step, dumbbells at your sides. Full stretch at the bottom, pause at the top.' },
     { n:'Hollow hold', m:'Core', mus:{ core:1 }, sr:'3 × 20-40s', w:'BW', rest:'30s', v:V.hollow, steps:[
         { k:'Hold', now:'Start at 20s. Knees bent is fine if your lower back lifts.' },
         { k:'Lower legs', now:'Same hold with the legs closer to the floor. Lower back stays pressed down.' },
