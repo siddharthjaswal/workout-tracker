@@ -75,7 +75,9 @@ def civil_date(c):
     if isinstance(c, dict):
         d = c.get('date', c)
         return f"{d['year']:04d}-{d['month']:02d}-{d['day']:02d}"
-    return str(c)[:10] if c else None
+    if not c: return None
+    try: return datetime.fromisoformat(str(c).replace('Z', '+00:00')).astimezone().date().isoformat()   # UTC -> the user's own day (TZ in health.yml)
+    except ValueError: return str(c)[:10]
 
 
 def num(x):
@@ -277,6 +279,11 @@ def main():
         if f.get('truncated'):   # GitHub cuts files over 1 MB in this reply
             with urllib.request.urlopen(f['raw_url'], timeout=60) as r: text = r.read().decode()
         existing = json.loads(text or '{}').get('days', {})
+    # these are pulled whole, so drop the old copy first: a record that moved to another day must not stay on both
+    for k in ('sleep', 'meals', 'exercises'):
+        if any(k in v for v in days.values()):
+            for d in existing:
+                if d >= start.isoformat(): existing[d].pop(k, None)
     for d, v in days.items():
         existing[d] = {**existing.get(d, {}), **v}
     keep = sorted(existing)[-1500:]
