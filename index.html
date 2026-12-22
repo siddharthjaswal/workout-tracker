@@ -50,7 +50,9 @@
   <section class="page" id="p-history" hidden>
     <h1>History</h1>
     <div class="seg small" id="h-metric" role="group" aria-label="What the tiles show"></div>
+    <div class="yearrow"><div class="seg small" id="h-years" role="group" aria-label="Year" hidden></div><p class="hint" id="h-sum"></p></div>
     <div class="tilewrap" id="h-tiles"></div>
+    <div class="key" id="h-key"></div>
     <div id="h-day" aria-live="polite"></div>
     <h2 class="gap">Every session</h2>
     <div id="h-list"></div>
@@ -65,6 +67,7 @@
         <section class="block"><h2>Body weight</h2><div id="pg-weight"></div><div class="chart" id="ch-weight"></div><p class="hint" id="w-trend"></p></section>
         <section class="block"><h2>Weekly score</h2><div class="chart" id="ch-score"></div><div id="pg-score"></div></section>
       </div>
+      <section class="block"><h2>Lifting days</h2><div class="chart" id="ch-lifts"></div><p class="hint" id="pg-lifts"></p></section>
       <div class="cols">
         <section class="block"><h2>What to work on</h2><ul class="ins" id="pg-ins"></ul></section>
         <section class="block"><h2>Muscles this week</h2><div id="pg-body-map"></div></section>
@@ -73,12 +76,13 @@
       <section class="block"><h2>Exercise ladders</h2><div class="seg small" id="pg-ex-seg" role="group" aria-label="Session"></div><div id="pg-ex"></div></section>
       <div id="pg-nohealth" class="card" hidden><h3>No watch data on this device yet</h3><p>Steps, sleep, food and heart charts come from Google Health through your gist. Connect cloud sync in <a href="#guide">Guide and settings</a>, then tap the cloud at the top.</p></div>
       <div id="pg-health">
+        <p class="hint" id="pg-avg" hidden></p>
         <div class="cols" id="pg-food-charts">
           <section class="block"><h2>Calories eaten</h2><div class="legend"><span><i style="background:var(--v-aqua)"></i>kcal a day</span><span><i class="dot" style="background:var(--load)"></i>Lifting day</span></div><div class="chart" id="ch-kcal"></div></section>
           <section class="block"><h2>Protein</h2><div class="legend"><span><i style="background:var(--v-aqua)"></i>grams a day</span></div><div class="chart" id="ch-protein"></div></section>
         </div>
         <div class="cols">
-          <section class="block"><h2>Steps</h2><div class="legend"><span><i style="background:var(--v-aqua)"></i>steps a day</span><span><i class="dot" style="background:var(--load)"></i>Lifting day</span></div><div class="chart" id="ch-steps"></div></section>
+          <section class="block"><h2>Steps</h2><div class="legend"><span><i style="background:var(--v-aqua)"></i>steps a day</span><span class="dayonly"><i class="dot" style="background:var(--load)"></i>Lifting day</span></div><div class="chart" id="ch-steps"></div></section>
           <section class="block"><h2>Sleep</h2><div class="legend"><span><i style="background:var(--v-s1)"></i>Deep</span><span><i style="background:var(--v-s2)"></i>REM</span><span><i style="background:var(--v-s3)"></i>Light</span><span><i style="background:var(--v-awake)"></i>Awake</span></div><div class="chart" id="ch-sleep"></div></section>
         </div>
         <div class="cols">
