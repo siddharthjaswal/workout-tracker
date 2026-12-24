@@ -15,6 +15,8 @@ on:
 permissions:
   contents: read
 
+concurrency: health-pull   # one at a time: each run rewrites health.json, so two together could lose data
+
 jobs:
   pull:
     runs-on: ubuntu-latest

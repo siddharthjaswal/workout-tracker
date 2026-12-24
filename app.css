@@ -110,7 +110,7 @@ textarea { min-height:84px; resize:vertical; }
 .meter .track { grid-column:2/4; height:6px; border-radius:3px; background:var(--raised); overflow:hidden; } .meter .track i { display:block; height:100%; border-radius:3px; background:var(--aqua-3); } .meter .track i.over { background:var(--warn); }
 .nudge { margin-top:16px; color:var(--ink-2); font-size:15px; }
 .headrow { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:12px; }
-.headrow h2 { margin:0; } .headrow .hint { text-align:right; } #t-upd { text-align:left; }
+.headrow h2 { margin:0; } .headrow .hint { text-align:right; } #t-upd { text-align:left; } .headrow .btn { flex:none; white-space:nowrap; }
 .wnow { display:flex; align-items:flex-end; justify-content:space-between; gap:18px; }
 .wnow .big { font-size:34px; font-weight:740; font-stretch:112%; line-height:1; letter-spacing:-.02em; white-space:nowrap; } .wnow .big small { font-size:15px; font-weight:560; font-stretch:100%; letter-spacing:0; color:var(--ink-3); margin-left:4px; }
 .wnow svg { flex:1; min-width:0; max-width:240px; height:52px; overflow:visible; }

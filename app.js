@@ -370,7 +370,7 @@ function renderDayMeters() {
   else if (gap > 20 && left < gap * 8) say = `${gap} g of protein to go with ${kc(left)} kcal left. Whey (120 kcal, 24 g), soya chunks (30 g dry: 105 kcal, 16 g) or Greek yogurt (150 g: 100 kcal, 15 g) fit.`;
   else if (gap > 0) say = `${kc(left)} kcal and ${gap} g of protein left. Build the next meal around protein.`;
   else say = `${kc(left)} kcal left and protein is covered.`;
-  box.innerHTML = `<div class="headrow"><div><h2>Today so far</h2><p class="hint" id="t-upd">${esc(pulling ? 'Takes about 30 seconds' : updTxt())}</p></div><button class="btn sm${pulling ? ' busy' : ''}" type="button" data-do="pull"${pulling ? ' disabled' : ''}>${icon('arrows-clockwise')}${pulling ? 'Syncing' : 'Sync now'}</button></div><div class="meters">` +
+  box.innerHTML = `<div class="headrow"><div><h2>Today so far</h2><p class="hint" id="t-upd">${esc(pulling ? 'Takes about 30 seconds' : updTxt() + (ls.get(RKEY) ? '' : '. New meals can take hours to show until you set up sync.'))}</p></div><button class="btn sm${pulling ? ' busy' : ''}" type="button" data-do="pull"${pulling ? ' disabled' : ''}>${icon('arrows-clockwise')}${pulling ? 'Syncing' : ls.get(RKEY) ? 'Sync now' : 'Set up sync'}</button></div><div class="meters">` +
     m('fork-knife', 'Calories', f.kcal, FOOD.kcal, `<b>${f.kcal != null ? kc(f.kcal) : 0}</b> of ${kc(FOOD.kcal)}`, true) +
     m('bowl-food', 'Protein', f.protein, FOOD.protein, `<b>${f.protein ?? 0} g</b> of ${FOOD.protein} g`) +
     m('drop', 'Water', v.waterMl, FOOD.waterMl, v.waterMl ? `<b>${(v.waterMl / 1000).toFixed(1)} L</b> of ${FOOD.waterMl / 1000} L` : 'not logged') +
@@ -1054,31 +1054,37 @@ async function restoreFromCloud(auto) {
   saveAll(); scoreMem = {}; refresh(); setSync(`Restored ${plural(p.sessions.length, 'session')} from your gist.`, 'ok');
   return true;
 }
-/* Sync now: start the Google Health pull on GitHub, wait for it (about 30 s), then sync. Needs its own token, because the gist one can't start it. */
+/* Sync now: start the Google Health pull on GitHub, wait for it (about 30 s), then sync. Needs its own token, because the gist one can't start it.
+   Opening Today, or coming back to it after logging a meal, does the same by itself: GitHub only starts 1 to 3 of the scheduled pulls a day. */
 const RKEY = 'wt-gh-pull', WF = '/repos/siddharthjaswal/workout-tracker/actions/workflows/health.yml';
 let pulling = false, pullEvery = 3000, pullMax = 180000;
+const PULL_GAP = 2 * 60000, tokenError = m => Object.assign(new Error(m), { token:true });
 async function ghRun(path, body) {
   const r = await fetch('https://api.github.com' + WF + path, { method:body ? 'POST' : 'GET', cache:'no-store', body:body ? JSON.stringify(body) : undefined, headers:{ Authorization:'Bearer ' + ls.get(RKEY), Accept:'application/vnd.github+json', 'Content-Type':'application/json' } });
-  if (r.status === 401) throw new Error('GitHub rejected the Sync now token. It may have expired, so make a new one in settings');
-  if (r.status === 403 || r.status === 404) throw new Error('The Sync now token can’t start the pull. It needs Actions, read and write, on workout-tracker');
+  if (r.status === 401) throw tokenError('GitHub rejected the Sync now token. It may have expired, so make a new one in settings');
+  if (r.status === 403 || r.status === 404) throw tokenError('The Sync now token can’t start the pull. It needs Actions, read and write, on workout-tracker');
   if (!r.ok) throw new Error('GitHub answered ' + r.status + '. Try again in a minute');
   const t = await r.text(); return t ? JSON.parse(t) : null;
 }
 const lastRun = async () => (await ghRun('/runs?event=workflow_dispatch&per_page=1')).workflow_runs[0] || {};
-function setPull() { $('#pull-status').textContent = ls.get(RKEY) ? 'On. Sync now gets fresh data in about 30 seconds.' : 'Off. New food and weight arrive with the next scheduled pull.'; $('#pull-status').className = 'sync ' + (ls.get(RKEY) ? 'ok' : ''); }
-async function pullNow() {
+function setPull() { $('#pull-status').textContent = ls.get(RKEY) ? 'On. Fresh data arrives about 30 seconds after you open Today, or when you tap Sync now.' : 'Off. New food and weight can take hours to show, because GitHub runs the scheduled pull only 1 to 3 times a day.'; $('#pull-status').className = 'sync ' + (ls.get(RKEY) ? 'ok' : ''); }
+async function pullNow(auto) {
   if (pulling) return;
   const show = on => { pulling = on; if (page === 'today') renderDayMeters(); };
-  show(true); let msg;
+  ls.set('wt-pull-at', String(Date.now())); show(true); let msg, tell = !auto;
   try {
     const before = (await lastRun()).id; await ghRun('/dispatches', { ref:'main', inputs:{ days:'2' } });
-    let run = {}; const t0 = Date.now();
-    do { await new Promise(r => setTimeout(r, pullEvery)); run = await lastRun(); } while ((run.id === before || run.status !== 'completed') && Date.now() - t0 < pullMax);
+    let run = { id:before }, tries = pullMax / pullEvery;   // counted in tries, so time asleep in the background doesn't use them up
+    do { await new Promise(r => setTimeout(r, pullEvery)); run = await lastRun().catch(e => { if (e instanceof TypeError) return run; throw e; }); } while ((run.id === before || run.status !== 'completed') && --tries > 0);
     if (run.id === before || run.status !== 'completed') msg = 'Google Health is taking longer than usual. Tap the cloud in a few minutes.';
     else if (run.conclusion !== 'success') msg = 'The Google Health pull failed. Try again in a few minutes.';
     else { while (syncing) await new Promise(r => setTimeout(r, 200)); clearTimeout(syncTimer); await syncNow(); msg = $('#sync-dot').classList.contains('ok') ? 'Up to date with Google Health.' : $('#sync-status').textContent; }
-  } catch (e) { msg = navigator.onLine ? (e instanceof TypeError ? 'Couldn’t reach GitHub. Try again in a minute' : e.message) + '.' : 'You’re offline. Try again when you’re connected.'; }
-  show(false); toast(msg);
+  } catch (e) { if (e.token) tell = true; else ls.del('wt-pull-at'); msg = navigator.onLine ? (e instanceof TypeError ? 'Couldn’t reach GitHub. Try again in a minute' : e.message) + '.' : 'You’re offline. Try again when you’re connected.'; }
+  show(false); if (tell) toast(msg);
+}
+function autoPull() {
+  if (page !== 'today' || document.visibilityState !== 'visible' || !navigator.onLine || !ls.get(TKEY) || !ls.get(RKEY)) return;
+  if (Date.now() - Math.max(Date.parse((health() || {}).updated) || 0, +ls.get('wt-pull-at') || 0) > PULL_GAP) pullNow(true);
 }
 async function fetchHealth(force) {
   const g = gist(); if (!g || !ls.get(TKEY)) return;
@@ -1092,7 +1098,7 @@ $('#sync-save').addEventListener('click', async () => {
   catch (e) { setSync(`Could not connect: ${e.message}.`, 'bad'); }
 });
 $('#sync-restore').addEventListener('click', async () => { if (!ls.get(TKEY)) return setSync('Paste a token first.', 'bad'); try { await restoreFromCloud(false); } catch (e) { setSync(`Restore failed: ${e.message}.`, 'bad'); } });
-$('#sync-off').addEventListener('click', () => { [TKEY, GKEY, RKEY, 'wt-synced'].forEach(ls.del); setSync('Cloud sync is off. Your data stays on this device.'); showSyncInfo(); setPull(); });
+$('#sync-off').addEventListener('click', () => { [TKEY, GKEY, RKEY, 'wt-synced', 'wt-pull-at'].forEach(ls.del); setSync('Cloud sync is off. Your data stays on this device.'); showSyncInfo(); setPull(); });
 $('#pull-save').addEventListener('click', () => { const t = $('#pull-token').value.trim(); if (!t) return $('#pull-token').focus(); ls.set(RKEY, t); $('#pull-token').value = ''; setPull(); location.hash = 'today'; pullNow(); });
 addEventListener('online', () => { scheduleSync(); fetchHealth(false); });
 
@@ -1121,7 +1127,7 @@ function route() {
   renderPage();
   if (!same || id === 'train') scrollTo({ top:id === 'train' || same ? 0 : scrolls[id] || 0, behavior:'instant' });
 }
-addEventListener('hashchange', route);
+addEventListener('hashchange', () => { route(); autoPull(); });
 let rz, lastW = innerWidth;
 addEventListener('resize', () => { if (innerWidth === lastW) return; lastW = innerWidth; clearTimeout(rz); rz = setTimeout(() => { if (page === 'progress' || page === 'history') renderPage(); }, 150); });
 
@@ -1141,10 +1147,10 @@ const shared = acceptShare();
 if (shared) { history.replaceState(null, '', location.pathname + '#history'); toast(shared); }
 route();
 if (ls.get(TKEY)) { const last = ls.get('wt-synced'); setSync(last ? `Last synced at ${hhmm(last)}.` : 'Connected, not synced yet.', last ? 'ok' : ''); scheduleSync(); } else setSync('Off. Connect it so your log survives a reinstall and your phone and laptop stay in step.');
-showSyncInfo(); setPull(); fetchHealth(false);
+showSyncInfo(); setPull(); fetchHealth(false); autoPull();
 /* A new day rolled over while the app stayed open (installed PWA): move everything on to today. */
 let bootDate = isoDate();
-addEventListener('visibilitychange', () => { if (document.visibilityState !== 'visible') return; fetchHealth(false); if (isoDate() === bootDate) return; if (logDate === bootDate) logDate = isoDate(); if (hDay === bootDate) hDay = isoDate(); bootDate = isoDate(); scoreMem = {}; drafts = {}; refresh(); });
+addEventListener('visibilitychange', () => { if (document.visibilityState !== 'visible') return; fetchHealth(false); autoPull(); if (isoDate() === bootDate) return; if (logDate === bootDate) logDate = isoDate(); if (hDay === bootDate) hDay = isoDate(); bootDate = isoDate(); scoreMem = {}; drafts = {}; refresh(); });
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
   const had = !!navigator.serviceWorker.controller; navigator.serviceWorker.register('sw.js').catch(() => {});
   navigator.serviceWorker.addEventListener('controllerchange', () => { if (had) toast('The app was updated', ['Reload', () => location.reload()]); });
