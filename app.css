@@ -163,6 +163,7 @@ form.weigh { display:flex; gap:8px; align-items:center; margin-top:14px; } form.
 .setacts { display:flex; flex-wrap:wrap; gap:8px; margin-top:12px; }
 .setacts .btn { flex:1 1 auto; }
 .ex-b > input { margin-top:12px; }
+.offer { display:flex; flex-wrap:wrap; gap:8px; margin-top:16px; padding:14px; border-radius:14px; background:var(--surface); } .offer p { flex:1 1 100%; margin:0 0 4px; font-size:15px; color:var(--ink-2); } .offer b { display:block; color:var(--ink); }
 .moveup { border:2px solid var(--load); border-radius:14px; padding:14px; margin-top:16px; } .moveup p { color:var(--ink-2); font-size:15px; margin:3px 0 12px; }
 .ladder { list-style:none; padding:0; margin-top:20px; display:grid; }
 .ladder li { display:grid; grid-template-columns:18px 1fr; gap:10px; padding:5px 0; color:var(--ink-3); font-size:15px; position:relative; }

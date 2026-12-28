@@ -468,6 +468,7 @@ function renderTrainHead() {
     (logDate !== today ? `<div class="past"><span>Logging for ${longDate(logDate)}</span><button class="btn sm" type="button" data-do="totoday">Back to today</button></div>` : factsHTML(today)) +
     `<div class="pips" role="img" aria-label="${st ? st.logged : 0} of ${d.ex.length} exercises logged">${d.ex.map(e => { const r = s && s.ex[e.n]; return `<i class="${r && !good(r) ? 'no' : ''}" style="--p:${r && good(r) ? (r.part ? Math.round(r.sets / cur(d, e).sets.length * 100) : 100) : 0}%"></i>`; }).join('')}</div>` +
     (!s && prev && logDate === today ? `<p class="hint" style="margin-top:10px">You already did this one on ${niceDate(prev.date)}. Doing it again just logs a second session.</p>` : '') +
+    (canNotify && !ls.get(NKEY) && Notification.permission !== 'denied' && logDate === today && !(st && st.complete) ? `<div class="offer"><p><b>See each set in a notification</b>Tick it or add a rep from the lock screen, and get a buzz when the rest is over.</p><button class="btn sm main" type="button" data-do="noteon">Turn on</button><button class="btn sm quiet" type="button" data-do="noteoff">Not now</button></div>` : '') +
     `<div class="pick"><span>Energy before</span>${Object.entries(ENERGY).map(([k, v]) => `<button type="button" data-do="energy" data-k="${k}" aria-pressed="${!!(s && s.energy === k)}">${v}</button>`).join('')}</div>`;
 }
 function renderTrainEnd() {
@@ -507,7 +508,7 @@ function commit(i, over) {
   saved(); renderEx(i); renderTrainHead(); renderTrainEnd(); renderSeg();
 }
 function dropIfEmpty(s) { const k = skey(s.day, s.date); if (!Object.keys(s.ex).length && !s.note && !s.feel && !s.energy) { delete S()[k]; bury([k]); } }
-function saved() { scoreMem = {}; persist(); renderBar(); }
+function saved() { scoreMem = {}; persist(); renderBar(); notifySet(); }
 function openExercise(i, scroll) {
   const was = openEx; openEx = i;
   if (was != null && $(`#x${was}`)) renderEx(was);
@@ -523,30 +524,108 @@ function goTrain(dayId, date) {
 }
 
 /* ---------- Rest timer ---------- */
-let tEnd = 0, tTick = null;
+let tEnd = 0, tTick = null, ac = null, hum = null;
+const audio = () => { if (!ac || ac.state === 'closed') ac = new (window.AudioContext || window.webkitAudioContext)(); if (ac.state === 'suspended') ac.resume().catch(() => {}); return ac; };
 function beep() {
-  try { navigator.vibrate && navigator.vibrate([200, 100, 200]); } catch (e) {}
+  try { navigator.vibrate && navigator.vibrate([300, 120, 300, 120, 500]); } catch (e) {}
   try {
-    const ac = new (window.AudioContext || window.webkitAudioContext)();
-    [0, .25].forEach(t => { const o = ac.createOscillator(), g = ac.createGain(); o.connect(g); g.connect(ac.destination); o.frequency.value = 880; g.gain.setValueAtTime(.25, ac.currentTime + t); g.gain.exponentialRampToValueAtTime(.001, ac.currentTime + t + .2); o.start(ac.currentTime + t); o.stop(ac.currentTime + t + .22); });
+    const ac = audio();
+    [[0, 880], [.3, 880], [.6, 1175]].forEach(([t, hz]) => { const o = ac.createOscillator(), g = ac.createGain(), at = ac.currentTime + t; o.type = 'triangle'; o.connect(g); g.connect(ac.destination); o.frequency.value = hz; g.gain.setValueAtTime(.8, at); g.gain.setValueAtTime(.8, at + .15); g.gain.exponentialRampToValueAtTime(.001, at + .28); o.start(at); o.stop(at + .3); });
   } catch (e) {}
 }
 function tick() {
   const left = Math.max(0, Math.round((tEnd - Date.now()) / 1000));
   $('#t-left').textContent = left;
   if (left > 0) return;
-  clearInterval(tTick); tTick = null; beep();
+  clearInterval(tTick); tTick = null; beep(); notifySet(true);
   $('#timer').classList.add('go'); $('#t-left').textContent = 'Go'; $('#t-for').textContent = '';
-  setTimeout(() => { if (!tTick) $('#timer').hidden = true; }, 2500);
+  setTimeout(() => { if (!tTick) $('#timer').hidden = true; keepAwake(); }, 2500);
 }
+/* A web page can't sound a timer once the screen is off, so keep the screen on during a workout: from the first set or rest
+   until the session is complete, you leave Train, or 10 minutes pass without a touch. Android drops the lock when the app is hidden. */
+const AWAKE = 10 * 60000;
+let lock = null, locking = false, touched = 0, awakeTimer = null;
+function underWay() { const s = logDate === isoDate() && tsess(); return !!s && Object.keys(s.ex).length > 0 && !sessionStats(tday(), s).complete; }
+const training = () => page === 'train' && logDate === isoDate() && document.visibilityState === 'visible' && Date.now() - touched < AWAKE && (!!tTick || underWay());
+async function keepAwake() {
+  clearTimeout(awakeTimer);
+  if (!training()) { if (lock) { lock.release().catch(() => {}); lock = null; } return; }
+  awakeTimer = setTimeout(keepAwake, Math.max(1000, touched + AWAKE - Date.now() + 50));
+  if (lock || locking || !navigator.wakeLock) return;
+  locking = true;
+  try { const l = await navigator.wakeLock.request('screen'); lock = l; l.addEventListener('release', () => { if (lock === l) lock = null; }); } catch (e) {}   // refused on low battery
+  locking = false; if (lock && !training()) keepAwake();
+}
+document.addEventListener('click', () => { touched = Date.now(); setTimeout(keepAwake); });
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { touched = Date.now(); keepAwake(); } });
+addEventListener('hashchange', () => setTimeout(keepAwake));
+
 function startRest(sec, label) {
   tEnd = Date.now() + sec * 1000;
   const t = $('#timer'); t.hidden = false; t.classList.remove('go'); $('#t-for').textContent = label;
-  clearInterval(tTick); tick(); tTick = setInterval(tick, 250);
+  clearInterval(tTick); tick(); tTick = setInterval(tick, 250); notifySet();
 }
 $('#t-stop').innerHTML = icon('x');
-$('#t-add').addEventListener('click', () => { tEnd = Math.max(tEnd, Date.now()) + 15000; if (!tTick) { $('#timer').classList.remove('go'); tTick = setInterval(tick, 250); } tick(); });
-$('#t-stop').addEventListener('click', () => { clearInterval(tTick); tTick = null; $('#timer').hidden = true; });
+$('#t-add').addEventListener('click', () => { tEnd = Math.max(tEnd, Date.now()) + 15000; if (!tTick) { $('#timer').classList.remove('go'); tTick = setInterval(tick, 250); } tick(); notifySet(); });
+$('#t-stop').addEventListener('click', () => { clearInterval(tTick); tTick = null; $('#timer').hidden = true; notifySet(); });
+
+/* ---------- The next set in a notification: tick it, or add a rep, from the lock screen ----------
+   Chrome on Android gives a web notification two buttons and no way to schedule one, so this page has to stay awake to send the
+   "Go". While it is hidden during a workout it plays a tone too low and quiet to hear, which stops Android pausing it. */
+const NKEY = 'wt-notify', canNotify = 'Notification' in window && 'serviceWorker' in navigator;
+const notifyOn = () => canNotify && Notification.permission === 'granted' && ls.get(NKEY) === 'on';
+let noteSeq = 0, noteGo = false;
+function nextSet() {
+  const free = i => draftFor(i).rows.findIndex(r => !r.on);
+  let i = openEx, j = i == null ? -1 : free(i);
+  if (j < 0) { i = nextOpen(i ?? -1); if (i == null) return null; j = free(i); if (j < 0) return null; }
+  const e = tday().ex[i], x = draftFor(i).rows[j];
+  return { i, j, e, x, of:draftFor(i).rows.length, secs:cur(tday(), e).secs };
+}
+async function notifySet(go) {
+  noteGo = noteGo || !!go; const my = ++noteSeq;
+  if (!canNotify || (!notifyOn() && !go)) return;
+  const reg = await navigator.serviceWorker.getRegistration(); if (my !== noteSeq) return;
+  const now = noteGo, n = notifyOn() && (underWay() || tTick && logDate === isoDate()) ? nextSet() : null; noteGo = false; keepAlive();
+  if (!reg) return;
+  if (!n) { (await reg.getNotifications({ tag:'set' })).forEach(x => x.close()); return; }
+  const unit = n.secs ? 's' : n.x.r === 1 ? 'rep' : 'reps', amount = n.x.r != null ? `${n.x.r} ${unit}` : ''; n.x.told = true;
+  try {
+    await reg.showNotification(`${now ? 'Go: s' : 'S'}et ${n.j + 1} of ${n.of}, ${wTxt(n.x.w)}${n.x.r != null ? ` × ${n.x.r}${n.secs ? ' s' : ''}` : ''}`, {
+      tag:'set', body:exName(n.e.n) + (tTick ? `\nRest until ${new Date(tEnd).toLocaleTimeString('en-GB')}` : ''), icon:'app-icon-192.png', badge:'badge.png',
+      actions:[{ action:'more', title:n.secs ? '+5 s' : '+1 rep' }, { action:'done', title:`Done${amount ? ', ' + amount : ''}` }],
+      data:{ day:trainDay, date:logDate, i:n.i, j:n.j, r:n.x.r, w:n.x.w }, ...(now ? { renotify:true, silent:false, vibrate:[300, 120, 300, 120, 500] } : { silent:true }) });
+  } catch (e) {}
+}
+let humTimer = null;
+function keepAlive() {
+  clearTimeout(humTimer);
+  const on = notifyOn() && underWay() && document.visibilityState === 'hidden' && Date.now() - touched < AWAKE;
+  if (on && !hum) try { const a = audio(), g = a.createGain(); hum = a.createOscillator(); hum.frequency.value = 20; g.gain.value = .001; hum.connect(g); g.connect(a.destination); hum.start(); } catch (e) { hum = null; }
+  if (on) humTimer = setTimeout(keepAlive, Math.max(1000, touched + AWAKE - Date.now() + 50));   // forgotten workout: let the phone sleep
+  if (!on && hum) { try { hum.stop(); hum.disconnect(); } catch (e) {} hum = null; }
+}
+function fromNote(act, k) {
+  touched = Date.now(); if (k.date !== isoDate()) return notifySet();
+  if (page !== 'train' || trainDay !== k.day || logDate !== k.date) { goTrain(k.day); keepDate = true; history.replaceState(null, '', '#' + k.day); route(); }
+  const x = draftFor(k.i).rows[k.j]; if (!x || x.on) return notifySet();   // an old notification
+  if (!x.told) { x.r = k.r; x.w = k.w; }                                  // the page was reloaded since
+  if (act === 'more') { x.r = (x.r ?? 0) + (cur(tday(), tday().ex[k.i]).secs ? 5 : 1); renderEx(k.i); notifySet(); }
+  if (act === 'done') { x.on = true; setDone(k.i); }
+}
+if (canNotify) navigator.serviceWorker.addEventListener('message', ev => { const m = ev.data || {}; if (!m.set) return; if (ev.ports[0]) ev.ports[0].postMessage('ok'); fromNote(m.set, m.data); });
+document.addEventListener('visibilitychange', () => { keepAlive(); setNotify(); });   // permission may have changed in the phone's settings
+function setNotify() {
+  const el = $('#note-status'), b = $('#note-btn'), blocked = canNotify && Notification.permission === 'denied';
+  el.textContent = !canNotify ? 'This browser can’t show notifications.' : blocked ? 'Blocked. Allow notifications for this app in your phone’s settings, then come back.' : notifyOn() ? 'On. It appears after your first set.' : 'Off.';
+  el.className = 'sync ' + (notifyOn() ? 'ok' : ''); b.hidden = !canNotify || blocked; b.textContent = notifyOn() ? 'Turn off' : 'Turn on';
+}
+async function turnNotify(on) {
+  if (on && Notification.permission !== 'granted') { const p = await Notification.requestPermission(); if (p === 'default') return; if (p === 'denied') toast('Notifications are blocked. Allow them in your phone’s settings.'); }
+  ls.set(NKEY, on && Notification.permission === 'granted' ? 'on' : 'off'); setNotify(); if (page === 'train') renderTrainHead();
+  if (notifyOn()) toast(underWay() ? 'On. Your next set is in the notification.' : 'On. It appears after your first set.');
+  if (on) notifySet(); else { const reg = await navigator.serviceWorker.getRegistration(); if (reg) (await reg.getNotifications({ tag:'set' })).forEach(x => x.close()); keepAlive(); }
+}
 
 /* ---------- History: one tile per day, then the day itself ---------- */
 const METRICS = {
@@ -901,13 +980,15 @@ function renderProgress() {
 
 /* ---------- Actions: every button carries data-do ---------- */
 const row = b => { const li = b.closest('.ex'), i = +li.dataset.i, set = b.closest('.set'); return { i, d:draftFor(i), x:set && draftFor(i).rows[+set.dataset.j] }; };
-const bump = (b, dir) => { const { i, x } = row(b), secs = cur(tday(), tday().ex[i]).secs, j = b.closest('.set').dataset.j; x.r = Math.max(0, (x.r ?? 0) + dir * (secs ? 5 : 1)); if (x.on) commit(i); else renderEx(i); const f = $(`#x${i} .set[data-j="${j}"] [data-do="${dir > 0 ? 'more' : 'less'}"]`); if (f) f.focus({ preventScroll:true }); };
+const bump = (b, dir) => { const { i, x } = row(b), secs = cur(tday(), tday().ex[i]).secs, j = b.closest('.set').dataset.j; x.r = Math.max(0, (x.r ?? 0) + dir * (secs ? 5 : 1)); if (x.on) commit(i); else { renderEx(i); notifySet(); } const f = $(`#x${i} .set[data-j="${j}"] [data-do="${dir > 0 ? 'more' : 'less'}"]`); if (f) f.focus({ preventScroll:true }); };
+function setDone(i) { const all = draftFor(i).rows.every(r => r.on); commit(i); if (logDate === isoDate()) startRest(parseInt(cur(tday(), tday().ex[i]).rest, 10), all ? 'Next exercise' : exName(tday().ex[i].n)); if (all) afterExercise(i); }
 const exOf = b => [DAY_BY_ID[b.dataset.day], DAY_BY_ID[b.dataset.day].ex[+b.dataset.i]];
 const setMeta = (k, v) => { const s = tsess(true); s[k] = s[k] === v ? null : v; touch(s); dropIfEmpty(s); saved(); };
 const ACT = {
   open: b => { const i = +b.closest('.ex').dataset.i; openExercise(openEx === i ? null : i, openEx !== i); },
   day: b => { location.hash = b.dataset.k; },
-  tick: b => { const { i, d, x } = row(b); x.on = !x.on; const all = d.rows.every(r => r.on), was = x.on; commit(i); if (was && logDate === isoDate()) startRest(parseInt(cur(tday(), tday().ex[i]).rest, 10), all ? 'Next exercise' : exName(tday().ex[i].n)); if (was && all) afterExercise(i); },
+  tick: b => { const { i, x } = row(b); x.on = !x.on; x.on ? setDone(i) : commit(i); },
+  noteon: () => turnNotify(true), noteoff: () => turnNotify(false), notebtn: () => turnNotify(!notifyOn()),
   more: b => bump(b, 1), less: b => bump(b, -1),
   addset: b => { const { i, d } = row(b), l = d.rows[d.rows.length - 1]; d.rows.push({ w:l ? l.w : cur(tday(), tday().ex[i]).w, r:l ? l.r : null, on:false }); renderEx(i); },
   logall: b => { const { i, d } = row(b); d.rows.forEach(r => r.on = true); commit(i); afterExercise(i); },
@@ -1147,7 +1228,7 @@ const shared = acceptShare();
 if (shared) { history.replaceState(null, '', location.pathname + '#history'); toast(shared); }
 route();
 if (ls.get(TKEY)) { const last = ls.get('wt-synced'); setSync(last ? `Last synced at ${hhmm(last)}.` : 'Connected, not synced yet.', last ? 'ok' : ''); scheduleSync(); } else setSync('Off. Connect it so your log survives a reinstall and your phone and laptop stay in step.');
-showSyncInfo(); setPull(); fetchHealth(false); autoPull();
+showSyncInfo(); setPull(); setNotify(); notifySet(); fetchHealth(false); autoPull();
 /* A new day rolled over while the app stayed open (installed PWA): move everything on to today. */
 let bootDate = isoDate();
 addEventListener('visibilitychange', () => { if (document.visibilityState !== 'visible') return; fetchHealth(false); autoPull(); if (isoDate() === bootDate) return; if (logDate === bootDate) logDate = isoDate(); if (hDay === bootDate) hDay = isoDate(); bootDate = isoDate(); scoreMem = {}; drafts = {}; refresh(); });
