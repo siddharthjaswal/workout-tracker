@@ -526,12 +526,13 @@ function goTrain(dayId, date) {
 /* ---------- Rest timer ---------- */
 let tEnd = 0, tTick = null, ac = null, hum = null;
 const audio = () => { if (!ac || ac.state === 'closed') ac = new (window.AudioContext || window.webkitAudioContext)(); if (ac.state === 'suspended') ac.resume().catch(() => {}); return ac; };
+/* Two soft rising notes that fade out, like a small bell. */
+function chime(ac) {
+  [[0, 523], [.22, 784]].forEach(([t, hz]) => { const o = ac.createOscillator(), g = ac.createGain(), at = ac.currentTime + t; o.connect(g); g.connect(ac.destination); o.frequency.value = hz; g.gain.setValueAtTime(.0001, at); g.gain.exponentialRampToValueAtTime(.22, at + .03); g.gain.exponentialRampToValueAtTime(.0001, at + .9); o.start(at); o.stop(at + .95); });
+}
 function beep() {
   try { navigator.vibrate && navigator.vibrate([300, 120, 300, 120, 500]); } catch (e) {}
-  try {
-    const ac = audio();
-    [[0, 880], [.3, 880], [.6, 1175]].forEach(([t, hz]) => { const o = ac.createOscillator(), g = ac.createGain(), at = ac.currentTime + t; o.type = 'triangle'; o.connect(g); g.connect(ac.destination); o.frequency.value = hz; g.gain.setValueAtTime(.8, at); g.gain.setValueAtTime(.8, at + .15); g.gain.exponentialRampToValueAtTime(.001, at + .28); o.start(at); o.stop(at + .3); });
-  } catch (e) {}
+  try { chime(audio()); } catch (e) {}
 }
 function tick() {
   const left = Math.max(0, Math.round((tEnd - Date.now()) / 1000));
@@ -594,7 +595,7 @@ async function notifySet(go) {
     await reg.showNotification(`${now ? 'Go: s' : 'S'}et ${n.j + 1} of ${n.of}, ${wTxt(n.x.w)}${n.x.r != null ? ` × ${n.x.r}${n.secs ? ' s' : ''}` : ''}`, {
       tag:'set', body:exName(n.e.n) + (tTick ? `\nRest until ${new Date(tEnd).toLocaleTimeString('en-GB')}` : ''), icon:'app-icon-192.png', badge:'badge.png',
       actions:[{ action:'more', title:n.secs ? '+5 s' : '+1 rep' }, { action:'done', title:`Done${amount ? ', ' + amount : ''}` }],
-      data:{ day:trainDay, date:logDate, i:n.i, j:n.j, r:n.x.r, w:n.x.w }, ...(now ? { renotify:true, silent:false, vibrate:[300, 120, 300, 120, 500] } : { silent:true }) });
+      data:{ day:trainDay, date:logDate, i:n.i, j:n.j, r:n.x.r, w:n.x.w }, ...(now && document.visibilityState === 'hidden' ? { renotify:true, silent:false, vibrate:[300, 120, 300, 120, 500] } : { silent:true }) });
   } catch (e) {}
 }
 let humTimer = null;
