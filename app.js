@@ -370,7 +370,7 @@ function renderDayMeters() {
   else if (gap > 20 && left < gap * 8) say = `${gap} g of protein to go with ${kc(left)} kcal left. Whey (120 kcal, 24 g), soya chunks (30 g dry: 105 kcal, 16 g) or Greek yogurt (150 g: 100 kcal, 15 g) fit.`;
   else if (gap > 0) say = `${kc(left)} kcal and ${gap} g of protein left. Build the next meal around protein.`;
   else say = `${kc(left)} kcal left and protein is covered.`;
-  box.innerHTML = `<div class="headrow"><div><h2>Today so far</h2><p class="hint" id="t-upd">${esc(pulling ? 'Takes about 30 seconds' : updTxt() + (ls.get(RKEY) ? '' : '. New meals can take hours to show until you set up sync.'))}</p></div><button class="btn sm${pulling ? ' busy' : ''}" type="button" data-do="pull"${pulling ? ' disabled' : ''}>${icon('arrows-clockwise')}${pulling ? 'Syncing' : ls.get(RKEY) ? 'Sync now' : 'Set up sync'}</button></div><div class="meters">` +
+  box.innerHTML = `<div class="headrow"><div><h2>Today so far</h2><p class="hint" id="t-upd">${esc(pulling ? 'Takes about 30 seconds' : updTxt() + (relay() ? '' : '. New meals can take hours to show until you set up sync.'))}</p></div><button class="btn sm${pulling ? ' busy' : ''}" type="button" data-do="pull"${pulling ? ' disabled' : ''}>${icon('arrows-clockwise')}${pulling ? 'Syncing' : relay() ? 'Sync now' : 'Set up sync'}</button></div><div class="meters">` +
     m('fork-knife', 'Calories', f.kcal, FOOD.kcal, `<b>${f.kcal != null ? kc(f.kcal) : 0}</b> of ${kc(FOOD.kcal)}`, true) +
     m('bowl-food', 'Protein', f.protein, FOOD.protein, `<b>${f.protein ?? 0} g</b> of ${FOOD.protein} g`) +
     m('drop', 'Water', v.waterMl, FOOD.waterMl, v.waterMl ? `<b>${(v.waterMl / 1000).toFixed(1)} L</b> of ${FOOD.waterMl / 1000} L` : 'not logged') +
@@ -1010,7 +1010,7 @@ const ACT = {
   delsess: b => { if (!confirm('Delete this session? This can’t be undone.')) return; delete S()[b.dataset.k]; bury([b.dataset.k]); saved(); renderHistory(); },
   delx: b => { if (!confirm('Delete this entry?')) return; const x = X().splice(+b.dataset.i, 1)[0]; if (x && x.at) bury(['x:' + x.at]); saved(); renderHistory(); },
   range: b => { pgRange = b.dataset.k; ls.set('pg-range', pgRange); renderProgress(); }, exday: b => { pgEx = b.dataset.k; renderLadders(); },
-  pull: () => { if (ls.get(TKEY) && ls.get(RKEY)) return pullNow(); location.hash = 'guide'; setTimeout(() => $(ls.get(TKEY) ? '#pull-box' : '#sync-box').scrollIntoView({ block:'start' }), 60); },
+  pull: () => { if (ls.get(TKEY) && relay()) return pullNow(); location.hash = 'guide'; setTimeout(() => $(ls.get(TKEY) ? '#pull-box' : '#sync-box').scrollIntoView({ block:'start' }), 60); },
   sync: async () => { if (!ls.get(TKEY)) { location.hash = 'guide'; return; } clearTimeout(syncTimer); await syncNow(); const u = updTxt(); toast($('#sync-status').textContent + (u ? ` Food and watch data: ${u[0].toLowerCase() + u.slice(1)}.` : '')); },
 };
 document.addEventListener('click', ev => { const b = ev.target.closest('[data-do]'); if (b && !b.disabled && ACT[b.dataset.do]) ACT[b.dataset.do](b); });
@@ -1101,13 +1101,14 @@ const readFile = async f => f.truncated ? (await fetch(f.raw_url)).text() : f.co
 async function pullRemote(g) { const r = await gh('/gists/' + g.id), f = r.files[GFILE]; await takeHealth(r); return f ? JSON.parse(await readFile(f)) : null; }
 /* Watch, food and review files come in the same reply as the log, so every sync brings them too. */
 async function takeHealth(r) {
-  const rv = r.files['reviews.json'], f = r.files['health.json'], was = (health() || {}).updated, rv0 = ls.get('wt-reviews');
+  const rv = r.files['reviews.json'], f = r.files['health.json'], was = (health() || {}).updated, rv0 = ls.get('wt-reviews'), rl = r.files['relay.json'], rl0 = ls.get(RELAY);
+  try { if (rl) { ls.set(RELAY, JSON.stringify(JSON.parse(await readFile(rl)))); setPull(); } } catch (e) {}
   try { if (rv) ls.set('wt-reviews', JSON.stringify(JSON.parse(await readFile(rv)))); } catch (e) {}
   try {
     if (f) { const h = JSON.parse(await readFile(f)), keys = Object.keys(h.days || {}).sort().slice(-1500); healthMem = { updated:h.updated, errors:h.errors, days:Object.fromEntries(keys.map(k => [k, h.days[k]])) }; ls.set(HKEY, JSON.stringify(healthMem)); }
     ls.set('wt-health-at', String(Date.now()));
   } catch (e) {}
-  if ((health() || {}).updated !== was || ls.get('wt-reviews') !== rv0) { scoreMem = {}; refresh(); }
+  if ((health() || {}).updated !== was || ls.get('wt-reviews') !== rv0 || ls.get(RELAY) !== rl0) { scoreMem = {}; refresh(); }
 }
 /* Union of this device and the cloud: newest version of each session wins, tombstones win over older copies. */
 const newest = (a, b) => { const o = { ...a }; Object.entries(b || {}).forEach(([k, v]) => { if (!o[k] || (v.at || '') > (o[k].at || '')) o[k] = v; }); return o; };
@@ -1135,36 +1136,39 @@ async function restoreFromCloud(auto) {
   saveAll(); scoreMem = {}; refresh(); setSync(`Restored ${plural(p.sessions.length, 'session')} from your gist.`, 'ok');
   return true;
 }
-/* Sync now: start the Google Health pull on GitHub, wait for it (about 30 s), then sync. Needs its own token, because the gist one can't start it.
-   Opening Today, or coming back to it after logging a meal, does the same by itself: GitHub only starts 1 to 3 of the scheduled pulls a day. */
-const RKEY = 'wt-gh-pull', WF = '/repos/siddharthjaswal/workout-tracker/actions/workflows/health.yml';
+/* Fresh data: the relay (relay/worker.js) starts the Google Health pull on GitHub. Google tells it when you log something, and the app
+   asks it when you open Today or tap Sync now. Its address and key come from relay.json in your gist, so there is nothing to set up here. */
+const RELAY = 'wt-relay', PULL_GAP = 2 * 60000;
+const relay = () => { const r = loadJSON(RELAY, null); return r && /^https:\/\//.test(r.url) && r.key ? r : null; };
 let pulling = false, pullEvery = 3000, pullMax = 180000;
-const PULL_GAP = 2 * 60000, tokenError = m => Object.assign(new Error(m), { token:true });
-async function ghRun(path, body) {
-  const r = await fetch('https://api.github.com' + WF + path, { method:body ? 'POST' : 'GET', cache:'no-store', body:body ? JSON.stringify(body) : undefined, headers:{ Authorization:'Bearer ' + ls.get(RKEY), Accept:'application/vnd.github+json', 'Content-Type':'application/json' } });
-  if (r.status === 401) throw tokenError('GitHub rejected the Sync now token. It may have expired, so make a new one in settings');
-  if (r.status === 403 || r.status === 404) throw tokenError('The Sync now token can’t start the pull. It needs Actions, read and write, on workout-tracker');
-  if (!r.ok) throw new Error('GitHub answered ' + r.status + '. Try again in a minute');
-  const t = await r.text(); return t ? JSON.parse(t) : null;
+async function askRelay(method) {
+  const R = relay(), r = await fetch(R.url + '/sync', { method, cache:'no-store', headers:{ Authorization:'Bearer ' + R.key } }), body = await r.json().catch(() => ({}));
+  if (r.status === 401) throw Object.assign(new Error('The sync relay has a new key. Tap the cloud at the top, then try again'), { tell:true });
+  if (r.status === 502 && [401, 403, 404].includes(body.status)) throw Object.assign(new Error('The relay’s GitHub token has expired. Run relay/setup.sh again on your Mac'), { tell:true });
+  if (!r.ok) throw new Error('The sync relay isn’t working right now. Try again in a minute');
+  return body;
 }
-const lastRun = async () => (await ghRun('/runs?event=workflow_dispatch&per_page=1')).workflow_runs[0] || {};
-function setPull() { $('#pull-status').textContent = ls.get(RKEY) ? 'On. Fresh data arrives about 30 seconds after you open Today, or when you tap Sync now.' : 'Off. New food and weight can take hours to show, because GitHub runs the scheduled pull only 1 to 3 times a day.'; $('#pull-status').className = 'sync ' + (ls.get(RKEY) ? 'ok' : ''); }
+function setPull() {
+  const on = !!relay(), el = $('#pull-status');
+  el.textContent = on ? 'On. Food, water and weight arrive about a minute after you log them.' : 'Off. New food and weight can take hours to show, because GitHub runs the scheduled pull only 1 to 3 times a day.';
+  el.className = 'sync ' + (on ? 'ok' : ''); $('#pull-how').hidden = on;
+}
 async function pullNow(auto) {
   if (pulling) return;
   const show = on => { pulling = on; if (page === 'today') renderDayMeters(); };
   ls.set('wt-pull-at', String(Date.now())); show(true); let msg, tell = !auto;
   try {
-    const before = (await lastRun()).id; await ghRun('/dispatches', { ref:'main', inputs:{ days:'2' } });
-    let run = { id:before }, tries = pullMax / pullEvery;   // counted in tries, so time asleep in the background doesn't use them up
-    do { await new Promise(r => setTimeout(r, pullEvery)); run = await lastRun().catch(e => { if (e instanceof TypeError) return run; throw e; }); } while ((run.id === before || run.status !== 'completed') && --tries > 0);
-    if (run.id === before || run.status !== 'completed') msg = 'Google Health is taking longer than usual. Tap the cloud in a few minutes.';
+    const { before } = await askRelay('POST');
+    let run = {}, tries = pullMax / pullEvery; const ready = () => run.id > before && run.status === 'completed';   // counted in tries, so time asleep in the background doesn't use them up
+    do { await new Promise(r => setTimeout(r, pullEvery)); run = await askRelay('GET').catch(e => { if (e instanceof TypeError) return run; throw e; }); } while (!ready() && --tries > 0);
+    if (!ready()) msg = 'Google Health is taking longer than usual. Tap the cloud in a few minutes.';
     else if (run.conclusion !== 'success') msg = 'The Google Health pull failed. Try again in a few minutes.';
     else { while (syncing) await new Promise(r => setTimeout(r, 200)); clearTimeout(syncTimer); await syncNow(); msg = $('#sync-dot').classList.contains('ok') ? 'Up to date with Google Health.' : $('#sync-status').textContent; }
-  } catch (e) { if (e.token) tell = true; else ls.del('wt-pull-at'); msg = navigator.onLine ? (e instanceof TypeError ? 'Couldn’t reach GitHub. Try again in a minute' : e.message) + '.' : 'You’re offline. Try again when you’re connected.'; }
+  } catch (e) { if (e.tell) tell = true; else ls.del('wt-pull-at'); msg = navigator.onLine ? (e instanceof TypeError ? 'Couldn’t reach the sync relay. Try again in a minute' : e.message) + '.' : 'You’re offline. Try again when you’re connected.'; }
   show(false); if (tell) toast(msg);
 }
 function autoPull() {
-  if (page !== 'today' || document.visibilityState !== 'visible' || !navigator.onLine || !ls.get(TKEY) || !ls.get(RKEY)) return;
+  if (page !== 'today' || document.visibilityState !== 'visible' || !navigator.onLine || !ls.get(TKEY) || !relay()) return;
   if (Date.now() - Math.max(Date.parse((health() || {}).updated) || 0, +ls.get('wt-pull-at') || 0) > PULL_GAP) pullNow(true);
 }
 async function fetchHealth(force) {
@@ -1179,8 +1183,7 @@ $('#sync-save').addEventListener('click', async () => {
   catch (e) { setSync(`Could not connect: ${e.message}.`, 'bad'); }
 });
 $('#sync-restore').addEventListener('click', async () => { if (!ls.get(TKEY)) return setSync('Paste a token first.', 'bad'); try { await restoreFromCloud(false); } catch (e) { setSync(`Restore failed: ${e.message}.`, 'bad'); } });
-$('#sync-off').addEventListener('click', () => { [TKEY, GKEY, RKEY, 'wt-synced', 'wt-pull-at'].forEach(ls.del); setSync('Cloud sync is off. Your data stays on this device.'); showSyncInfo(); setPull(); });
-$('#pull-save').addEventListener('click', () => { const t = $('#pull-token').value.trim(); if (!t) return $('#pull-token').focus(); ls.set(RKEY, t); $('#pull-token').value = ''; setPull(); location.hash = 'today'; pullNow(); });
+$('#sync-off').addEventListener('click', () => { [TKEY, GKEY, RELAY, 'wt-synced', 'wt-pull-at'].forEach(ls.del); setSync('Cloud sync is off. Your data stays on this device.'); showSyncInfo(); setPull(); });
 addEventListener('online', () => { scheduleSync(); fetchHealth(false); });
 
 /* ---------- Pages: the hash decides. A session id opens Train on that session. ---------- */
@@ -1228,7 +1231,7 @@ const shared = acceptShare();
 if (shared) { history.replaceState(null, '', location.pathname + '#history'); toast(shared); }
 route();
 if (ls.get(TKEY)) { const last = ls.get('wt-synced'); setSync(last ? `Last synced at ${hhmm(last)}.` : 'Connected, not synced yet.', last ? 'ok' : ''); scheduleSync(); } else setSync('Off. Connect it so your log survives a reinstall and your phone and laptop stay in step.');
-showSyncInfo(); setPull(); setNotify(); notifySet(); fetchHealth(false); autoPull();
+ls.del('wt-gh-pull'); showSyncInfo(); setPull(); setNotify(); notifySet(); fetchHealth(false); autoPull();
 /* A new day rolled over while the app stayed open (installed PWA): move everything on to today. */
 let bootDate = isoDate();
 addEventListener('visibilitychange', () => { if (document.visibilityState !== 'visible') return; fetchHealth(false); autoPull(); if (isoDate() === bootDate) return; if (logDate === bootDate) logDate = isoDate(); if (hDay === bootDate) hDay = isoDate(); bootDate = isoDate(); scoreMem = {}; drafts = {}; refresh(); });

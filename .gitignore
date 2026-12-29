@@ -2,3 +2,5 @@ client_secret*.json
 *.secret.json
 .DS_Store
 __pycache__/
+.wrangler/
+relay/node_modules/
